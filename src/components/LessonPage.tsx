@@ -303,6 +303,17 @@ function LessonReader({ lesson }: { lesson: Lesson }) {
   // return to Not started while still on the page). Consumed once, by
   // the effect run the reset itself triggers.
   const skipNextRecordStarted = useRef(false);
+  // Per-lesson reset two-step confirm (replaces native window.confirm,
+  // which never surfaces in the cloud test browser, so the reset could
+  // never run): first click arms, second click performs the reset.
+  // LessonReader remounts per lesson (key={lesson.id} in LessonRoute),
+  // so the armed state cannot leak across lessons; the effect below
+  // disarms explicitly as well.
+  const [resetArmed, setResetArmed] = useState(false);
+
+  useEffect(() => {
+    setResetArmed(false);
+  }, [lesson.id]);
 
   useEffect(() => {
     if (skipNextRecordStarted.current) {
@@ -603,28 +614,41 @@ function LessonReader({ lesson }: { lesson: Lesson }) {
         )}
       </div>
       {/* Phase A (c): per-lesson reset, visually secondary. Drafts are left
-          alone (resetLesson handles it); the confirm uses label() text. */}
+          alone (resetLesson handles it). Two-step in-app confirm — no
+          native dialog anywhere on this path: first click arms the
+          button, second click performs the reset, Cancel disarms. */}
       <p>
         <button
           type="button"
           className="text-button"
           onClick={() => {
-            // DRAFT Punjabi — owner to confirm
-            const confirmed = window.confirm(
-              label(
-                "Reset progress for this lesson? This clears your completed mark and answers for this lesson.",
-                "ਇਸ ਪਾਠ ਦੀ ਤਰੱਕੀ ਮੁੜ ਸੈੱਟ ਕਰੋ? ਇਸ ਨਾਲ ਇਸ ਪਾਠ ਦਾ ਪੂਰਾ ਹੋਇਆ ਦਰਜ ਅਤੇ ਜਵਾਬ ਮਿਟ ਜਾਣਗੇ।",
-              ),
-            );
-            if (confirmed) {
-              skipNextRecordStarted.current = true;
-              update(resetLesson(state, lesson.id));
+            if (!resetArmed) {
+              setResetArmed(true);
+              return;
             }
+            setResetArmed(false);
+            skipNextRecordStarted.current = true;
+            update(resetLesson(state, lesson.id));
           }}
         >
           {/* DRAFT Punjabi — owner to confirm */}
-          {label("Reset progress for this lesson", "ਇਸ ਪਾਠ ਦੀ ਤਰੱਕੀ ਮੁੜ ਸੈੱਟ ਕਰੋ")}
+          {resetArmed
+            ? label("Click again to confirm", "ਦੁਬਾਰਾ ਕਲਿੱਕ ਕਰਕੇ ਪੁਸ਼ਟੀ ਕਰੋ")
+            : label("Reset progress for this lesson", "ਇਸ ਪਾਠ ਦੀ ਤਰੱਕੀ ਮੁੜ ਸੈੱਟ ਕਰੋ")}
         </button>
+        {resetArmed && (
+          <>
+            {" "}
+            <button
+              type="button"
+              className="text-button"
+              onClick={() => setResetArmed(false)}
+            >
+              {/* DRAFT Punjabi — owner to confirm */}
+              {label("Cancel", "ਰੱਦ ਕਰੋ")}
+            </button>
+          </>
+        )}
       </p>
     </article>
   );

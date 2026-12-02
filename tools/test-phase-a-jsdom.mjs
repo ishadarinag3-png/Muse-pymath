@@ -21,9 +21,12 @@
 // A4: completing every lesson of the 2-lesson `control-flow` module
 //     marks the chapter "Completed" with a green checkmark (CircleCheck)
 //     on the course page.
-// A6: per-lesson reset (confirm stubbed to true) returns the lesson to
-//     Not started: completed mark cleared, answers cleared, id removed
-//     from `started`, `last` cleared if it pointed there.
+// A6: per-lesson reset returns the lesson to Not started.
+//     Two-step in-app confirm (no native dialog): first click arms the
+//     button ("Click again to confirm" + Cancel), second click performs
+//     the reset; Cancel disarms with nothing cleared. Clears completed
+//     mark, answers, started and last; drafts are left alone; the
+//     mount effect must NOT re-record the lesson after the reset.
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
@@ -461,29 +464,303 @@ try {
     }
     check("A6 per-lesson reset control is present", !!resetBtn);
     if (resetBtn) {
+      // Step 1 — first click ARMS the reset: label changes, Cancel
+      // appears, and nothing is cleared (and no native dialog is used).
       resetBtn.click();
-      const cleared = await waitFor("reset applied", () => {
+      const armed = await waitFor("reset armed", () =>
+        !!buttonByText(page.window, "Click again to confirm"),
+      );
+      check("A6 first click arms the reset ('Click again to confirm')", armed);
+      check(
+        "A6 Cancel option appears once armed",
+        !!buttonByText(page.window, "Cancel"),
+      );
+      check(
+        "A6 arming alone clears nothing",
+        (page.stored().completed ?? []).includes(LESSON_B) &&
+          (page.stored().started ?? []).includes(LESSON_B) &&
+          !!(page.stored().answers ?? {})[LESSON_B] &&
+          page.stored().last === LESSON_B,
+        JSON.stringify(page.stored()),
+      );
+      check(
+        "A6 reset uses no native confirm dialog",
+        page.window.__confirmCalls.length === 0,
+        `confirm calls: ${page.window.__confirmCalls.length}`,
+      );
+      // Cancel disarms with nothing cleared.
+      const cancelBtn = buttonByText(page.window, "Cancel");
+      if (cancelBtn) {
+        cancelBtn.click();
+        const disarmed = await waitFor("reset disarmed", () =>
+          !!buttonByText(page.window, "Reset progress for this lesson"),
+        );
+        check("A6 Cancel disarms (label back to Reset progress)", disarmed);
+        check(
+          "A6 Cancel clears nothing",
+          (page.stored().completed ?? []).includes(LESSON_B) &&
+            (page.stored().started ?? []).includes(LESSON_B),
+          JSON.stringify(page.stored()),
+        );
+      } else {
+        check("A6 Cancel disarms (label back to Reset progress)", false, "no Cancel button found");
+        check("A6 Cancel clears nothing", false, "no Cancel button found");
+      }
+      // Step 2 — arm again, then the second click performs the reset.
+      const resetBtn2 = buttonByText(page.window, "Reset progress for this lesson");
+      check("A6 reset control is present again after Cancel", !!resetBtn2);
+      if (resetBtn2) {
+        resetBtn2.click();
+        const armedAgain = await waitFor("reset armed again", () =>
+          !!buttonByText(page.window, "Click again to confirm"),
+        );
+        check("A6 second arming works after Cancel", armedAgain);
+        const confirmBtn = buttonByText(page.window, "Click again to confirm");
+        if (confirmBtn) confirmBtn.click();
+        const cleared = await waitFor("reset applied", () => {
+          const s = page.stored();
+          return (
+            !(s.completed ?? []).includes(LESSON_B) &&
+            !(s.started ?? []).includes(LESSON_B) &&
+            !(s.answers ?? {})[LESSON_B] &&
+            s.last !== LESSON_B
+          );
+        });
+        check("A6 reset clears completed mark, answers, started and last", cleared, JSON.stringify(page.stored()));
+        check(
+          "A6 reset leaves the lesson draft alone",
+          (page.stored().drafts ?? {})[LESSON_B] === "x = 1",
+          JSON.stringify(page.stored().drafts),
+        );
+        check(
+          "A6 reset still uses no native confirm dialog",
+          page.window.__confirmCalls.length === 0,
+          `confirm calls: ${page.window.__confirmCalls.length}`,
+        );
+        // No re-record: the mount effect must not put the lesson back
+        // into started/last after the reset while still on the page.
+        await sleep(1500);
+        const s = page.stored();
+        check(
+          "A6 lesson stays Not started after reset (not re-recorded)",
+          !(s.started ?? []).includes(LESSON_B) && s.last !== LESSON_B,
+          JSON.stringify(s),
+        );
+        const backToMark = await waitFor("button back to Mark", () =>
+          !!buttonByText(page.window, "Mark as completed"),
+        );
+        check("A6 lesson button is back to 'Mark as completed' after reset", backToMark);
+      } else {
+        check("A6 second arming works after Cancel", false, "no reset button after Cancel");
+        check("A6 reset clears completed mark, answers, started and last", false, "no reset button after Cancel");
+        check("A6 reset leaves the lesson draft alone", false, "no reset button after Cancel");
+        check("A6 reset still uses no native confirm dialog", false, "no reset button after Cancel");
+        check("A6 lesson stays Not started after reset (not re-recorded)", false, "no reset button after Cancel");
+        check("A6 lesson button is back to 'Mark as completed' after reset", false, "no reset button after Cancel");
+      }
+    }
+    page.close();
+  }
+
+  // --- A6-two-step (Worker A regression, live-browser failure 2026-12-03):
+  //     per-lesson reset must be a TWO-STEP in-page confirm, NOT a native
+  //     window.confirm() dialog. The live check clicked the reset button
+  //     twice, no dialog ever appeared, nothing changed, and after a
+  //     reload the lesson still showed Completed / Lesson mastered.
+  //     Mechanism (proven, see work-reset-wA.md): LessonPage.tsx gates
+  //     the reset on `window.confirm(...)`; jsdom's native confirm is
+  //     NOT implemented (returns undefined, logs "Not implemented:
+  //     Window's confirm() method") and the cloud test browser likewise
+  //     never surfaces the dialog, so `if (confirmed)` is never true and
+  //     update(resetLesson(...)) never runs. The old A6 check above
+  //     passes only because loadPage() stubs window.confirm to return
+  //     true — a stub the real browser never provides.
+  //     This check therefore replaces the stub with jsdom-native
+  //     behaviour (confirm returns undefined, calls recorded) and
+  //     asserts the INTENDED two-step contract:
+  //       1st click arms only (label -> "Click again to confirm" +
+  //       a Cancel option; NO state change; NO native dialog);
+  //       Cancel disarms with no state change;
+  //       2nd click (on the armed button) performs the reset, and the
+  //       mount effect must NOT re-record the lesson afterwards.
+  //     FAILS on the current (unfixed) code; must PASS after the fix.
+  {
+    const seeded = JSON.stringify({
+      ui: "en",
+      reading: "both",
+      theme: "light",
+      last: LESSON_B,
+      started: [LESSON_B],
+      bookmarked: [],
+      // Mastered: both assessment answers (indices 2 and 3) correct.
+      answers: { [LESSON_B]: { 2: { correct: true, attempts: 1 }, 3: { correct: true, attempts: 1 } } },
+      drafts: { [LESSON_B]: "x = 1" },
+      coding: [],
+      projects: [],
+      completed: [LESSON_B],
+    });
+    const page = await loadPage(`/lessons/${LESSON_B}`, seeded, "Repeating with for and while");
+    let postResetJson = null;
+    // Preconditions: the seeded lesson really is completed + mastered.
+    check(
+      "A6-two-step seeded lesson is completed and mastered before reset",
+      (page.stored().completed ?? []).includes(LESSON_B) &&
+        (page.stored().answers?.[LESSON_B]?.[2]?.correct === true) &&
+        (page.stored().answers?.[LESSON_B]?.[3]?.correct === true),
+      JSON.stringify(page.stored()),
+    );
+    check(
+      "A6-two-step seeded lesson button shows 'Completed ✓' before reset",
+      !!buttonByText(page.window, "Completed"),
+    );
+    const pillReadsMastered = () =>
+      [...page.window.document.querySelectorAll(".pill")].some((el) =>
+        el.textContent.replace(/\s+/g, " ").trim().includes("Lesson mastered"),
+      );
+    check("A6-two-step Assessment pill reads 'Lesson mastered' before reset", pillReadsMastered());
+
+    // Replace loadPage()'s confirm stub (returns true) with jsdom-native
+    // behaviour: NOT implemented, returns undefined, calls recorded.
+    // This is what the real browser under test does — no dialog surfaces.
+    const nativeConfirmCalls = [];
+    page.window.confirm = (msg) => {
+      nativeConfirmCalls.push(msg);
+      return undefined;
+    };
+
+    const resetBtn = buttonByText(page.window, "Reset progress for this lesson");
+    check("A6-two-step per-lesson reset control is present", !!resetBtn);
+    if (resetBtn) {
+      // --- 1st click: must ARM only, never reset, never call confirm. ---
+      resetBtn.click();
+      await sleep(1000);
+      const s1 = page.stored();
+      check(
+        "A6-two-step a single click alone does NOT reset (completed/answers/started/last intact)",
+        (s1.completed ?? []).includes(LESSON_B) &&
+          !!s1.answers?.[LESSON_B] &&
+          (s1.started ?? []).includes(LESSON_B) &&
+          s1.last === LESSON_B,
+        JSON.stringify(s1),
+      );
+      check(
+        "A6-two-step clicking reset never invokes a native window.confirm dialog",
+        nativeConfirmCalls.length === 0,
+        `native confirm calls: ${nativeConfirmCalls.length}`,
+      );
+      const armedBtn = buttonByText(page.window, "Click again to confirm");
+      check(
+        "A6-two-step first click arms the button ('Click again to confirm')",
+        !!armedBtn,
+        `buttons now: ${JSON.stringify([...page.window.document.querySelectorAll("button")].map((b) => b.textContent.replace(/\s+/g, " ").trim()))}`,
+      );
+      const cancelBtn = buttonByText(page.window, "Cancel");
+      check("A6-two-step an armed reset offers a Cancel option", !!cancelBtn);
+
+      // --- Cancel: must disarm with no state change. ---
+      if (cancelBtn) {
+        cancelBtn.click();
+        await sleep(800);
+        check(
+          "A6-two-step Cancel returns the button to 'Reset progress for this lesson'",
+          !!buttonByText(page.window, "Reset progress for this lesson"),
+        );
+        const sCancel = page.stored();
+        check(
+          "A6-two-step Cancel leaves completed/answers/started/last intact",
+          (sCancel.completed ?? []).includes(LESSON_B) &&
+            !!sCancel.answers?.[LESSON_B] &&
+            (sCancel.started ?? []).includes(LESSON_B) &&
+            sCancel.last === LESSON_B,
+          JSON.stringify(sCancel),
+        );
+      } else {
+        check("A6-two-step Cancel returns the button to 'Reset progress for this lesson'", false, "no Cancel button to click");
+        check("A6-two-step Cancel leaves completed/answers/started/last intact", false, "no Cancel button to click");
+      }
+
+      // --- 2nd click: arm again, then confirm on the armed button. ---
+      const resetBtn2 = buttonByText(page.window, "Reset progress for this lesson");
+      if (resetBtn2) resetBtn2.click();
+      await sleep(800);
+      const confirmBtn = buttonByText(page.window, "Click again to confirm");
+      check(
+        "A6-two-step second arming shows 'Click again to confirm' again",
+        !!confirmBtn,
+        "no armed confirm button after re-clicking reset",
+      );
+      if (confirmBtn) confirmBtn.click();
+      const cleared = await waitFor("two-step reset applied", () => {
         const s = page.stored();
         return (
           !(s.completed ?? []).includes(LESSON_B) &&
-          !(s.started ?? []).includes(LESSON_B) &&
           !(s.answers ?? {})[LESSON_B] &&
+          !(s.started ?? []).includes(LESSON_B) &&
           s.last !== LESSON_B
         );
       });
-      check("A6 reset clears completed mark, answers, started and last", cleared, JSON.stringify(page.stored()));
       check(
-        "A6 reset leaves the lesson draft alone",
+        "A6-two-step second click performs the reset (completed/answers/started/last cleared)",
+        cleared,
+        JSON.stringify(page.stored()),
+      );
+      check(
+        "A6-two-step reset clears last to empty (it pointed at this lesson)",
+        page.stored().last === "",
+        JSON.stringify(page.stored().last),
+      );
+      check(
+        "A6-two-step reset leaves the lesson draft alone",
         (page.stored().drafts ?? {})[LESSON_B] === "x = 1",
         JSON.stringify(page.stored().drafts),
       );
-      check("A6 reset asks for confirmation", page.window.__confirmCalls.length === 1, `confirm calls: ${page.window.__confirmCalls.length}`);
       const backToMark = await waitFor("button back to Mark", () =>
         !!buttonByText(page.window, "Mark as completed"),
       );
-      check("A6 lesson button is back to 'Mark as completed' after reset", backToMark);
+      check("A6-two-step lesson button is back to 'Mark as completed' after reset", backToMark);
+      check(
+        "A6-two-step Assessment pill no longer reads 'Lesson mastered' after reset",
+        !pillReadsMastered(),
+      );
+      // --- Mount effect must NOT re-record the lesson while still here. ---
+      await sleep(1500);
+      const sAfter = page.stored();
+      check(
+        "A6-two-step mount effect does NOT re-record the lesson (started stays empty, last stays '')",
+        (sAfter.started ?? []).length === 0 && sAfter.last === "",
+        JSON.stringify({ started: sAfter.started, last: sAfter.last }),
+      );
+      const postResetJsonCaptured = page.window.localStorage.getItem(STORAGE_KEY);
+      postResetJson = postResetJsonCaptured;
     }
     page.close();
+
+    // --- Reload: the reset must persist (the live failure was that a
+    //     reload still showed Completed / Lesson mastered). NOTE: opening
+    //     the lesson re-records started/last (A2 behaviour), so the
+    //     reload assertions cover only completed/answers/button/pill.
+    if (typeof postResetJson !== "undefined" && postResetJson) {
+      const reloaded = await loadPage(`/lessons/${LESSON_B}`, postResetJson, "Repeating with for and while");
+      check(
+        "A6-two-step reset persists across reload (completed still cleared)",
+        !(reloaded.stored().completed ?? []).includes(LESSON_B),
+        JSON.stringify(reloaded.stored().completed),
+      );
+      check(
+        "A6-two-step reset persists across reload (answers still cleared)",
+        !(reloaded.stored().answers ?? {})[LESSON_B],
+        JSON.stringify(reloaded.stored().answers),
+      );
+      const stillMark = await waitFor("reload still Mark as completed", () =>
+        !!buttonByText(reloaded.window, "Mark as completed"),
+      );
+      check("A6-two-step lesson still shows 'Mark as completed' after reload", stillMark);
+      reloaded.close();
+    } else {
+      check("A6-two-step reset persists across reload (completed still cleared)", false, "no post-reset state captured (reset step failed)");
+      check("A6-two-step reset persists across reload (answers still cleared)", false, "no post-reset state captured (reset step failed)");
+      check("A6-two-step lesson still shows 'Mark as completed' after reload", false, "no post-reset state captured (reset step failed)");
+    }
   }
 
   // --- Worker C: A1-dash — fresh learner, dashboard chapter counts ---
@@ -672,6 +949,58 @@ try {
     check("A6-progress per-lesson Reset button exists on the Progress page", !!resetBtn);
     if (resetBtn) {
       check("A6-progress Reset button is labelled Reset", /Reset/.test(resetBtn.textContent));
+      // Step 1 — first click ARMS only this lesson's button: label
+      // changes, Cancel appears, the other lesson's button stays
+      // "Reset", and nothing is cleared (no native dialog is used).
+      resetBtn.click();
+      const armed = await waitFor("reset armed", () =>
+        /Click again to confirm/.test(resetBtn.textContent),
+      );
+      check("A6-progress first click arms the reset ('Click again to confirm')", armed);
+      check(
+        "A6-progress Cancel option appears once armed",
+        !!buttonByText(page.window, "Cancel"),
+      );
+      const otherBtn = page.window.document.querySelector(`button[data-lesson-id="${LESSON_B}"]`);
+      check(
+        "A6-progress arming one lesson does not arm another lesson's button",
+        !!otherBtn && /Reset/.test(otherBtn.textContent) && !/Click again/.test(otherBtn.textContent),
+      );
+      check(
+        "A6-progress arming alone clears nothing",
+        (page.stored().completed ?? []).includes(LESSON_A) &&
+          (page.stored().started ?? []).includes(LESSON_A) &&
+          !!(page.stored().answers ?? {})[LESSON_A] &&
+          page.stored().last === LESSON_A,
+        JSON.stringify(page.stored()),
+      );
+      check(
+        "A6-progress reset uses no native confirm dialog",
+        page.window.__confirmCalls.length === 0,
+        `confirm calls: ${page.window.__confirmCalls.length}`,
+      );
+      // Cancel disarms with nothing cleared.
+      const cancelBtn = buttonByText(page.window, "Cancel");
+      if (cancelBtn) {
+        cancelBtn.click();
+        const disarmed = await waitFor("reset disarmed", () => /Reset/.test(resetBtn.textContent));
+        check("A6-progress Cancel disarms (label back to Reset)", disarmed);
+        check(
+          "A6-progress Cancel clears nothing",
+          (page.stored().completed ?? []).includes(LESSON_A) &&
+            (page.stored().started ?? []).includes(LESSON_A),
+          JSON.stringify(page.stored()),
+        );
+      } else {
+        check("A6-progress Cancel disarms (label back to Reset)", false, "no Cancel button found");
+        check("A6-progress Cancel clears nothing", false, "no Cancel button found");
+      }
+      // Step 2 — arm again, then the second click performs the reset.
+      resetBtn.click();
+      const armedAgain = await waitFor("reset armed again", () =>
+        /Click again to confirm/.test(resetBtn.textContent),
+      );
+      check("A6-progress second arming works after Cancel", armedAgain);
       resetBtn.click();
       const cleared = await waitFor("reset applied", () => {
         const s = page.stored();
@@ -695,9 +1024,13 @@ try {
       const recomputed = await waitFor("chapter recomputed", () => /Completed 1 \/ 2/.test(page.text()));
       check("A6-progress chapter recomputed to Completed 1 / 2", recomputed, page.text().slice(0, 400));
       check(
-        "A6-progress reset asks for confirmation",
-        page.window.__confirmCalls.length === 1,
+        "A6-progress reset still uses no native confirm dialog",
+        page.window.__confirmCalls.length === 0,
         `confirm calls: ${page.window.__confirmCalls.length}`,
+      );
+      check(
+        "A6-progress button is back to 'Reset' after the reset",
+        /Reset/.test(resetBtn.textContent) && !/Click again/.test(resetBtn.textContent),
       );
       const backToNew = await waitFor("lesson back to New", () => {
         const row = page.window.document.querySelector(`button[data-lesson-id="${LESSON_A}"]`)?.closest(".progress-row");
@@ -706,6 +1039,230 @@ try {
       check("A6-progress reset lesson row shows New again", backToNew);
     }
     page.close();
+  }
+
+  // --- A6-progress-two-step (Worker A regression, same live failure as
+  //     the lesson page, found during verification): the Progress-page
+  //     per-lesson Reset used native window.confirm() too
+  //     (ProgressPage.tsx:124 in the unfixed source), which never
+  //     surfaces in the cloud test browser, so the click could never
+  //     reset anything. The existing A6-progress check above already
+  //     asserts the two-step flow, but it still runs under loadPage()'s
+  //     confirm stub (returns true) — on unfixed code the stub lets the
+  //     reset run on ONE click, masking the live mechanism. This check
+  //     replaces the stub with jsdom-native behaviour (confirm returns
+  //     undefined, calls recorded) and seeds a completed+MASTERED lesson,
+  //     so on unfixed code the click does nothing at all — the exact
+  //     live failure — and on fixed code the reset runs only via the
+  //     in-page two-step flow with no native dialog ever invoked.
+  //     Extra coverage over A6-progress: mastered seed, the settle
+  //     check (nothing re-records the lesson while staying on the page),
+  //     and reload persistence. Runs unconditionally.
+  {
+    const seeded = JSON.stringify({
+      ui: "en",
+      reading: "both",
+      theme: "light",
+      last: LESSON_A,
+      started: [LESSON_A, LESSON_B],
+      bookmarked: [],
+      // Mastered: both assessment answers (indices 2 and 3) correct.
+      answers: { [LESSON_A]: { 2: { correct: true, attempts: 1 }, 3: { correct: true, attempts: 1 } } },
+      drafts: { [LESSON_A]: "x = 1" },
+      coding: [],
+      projects: [],
+      completed: [LESSON_A, LESSON_B],
+    });
+    const page = await loadPage("/progress", seeded, "My Progress");
+    let postResetJson = null;
+    const rowFor = (lessonId) =>
+      page.window.document
+        .querySelector(`button[data-lesson-id="${lessonId}"]`)
+        ?.closest(".progress-row");
+    const rowStatus = (lessonId) =>
+      rowFor(lessonId)?.textContent.replace(/\s+/g, " ").trim() ?? null;
+
+    // Preconditions: LESSON_A is completed + mastered; LESSON_B is the
+    // untouched control in the same module.
+    check(
+      "A6-progress-two-step seeded lesson is completed and mastered before reset",
+      (page.stored().completed ?? []).includes(LESSON_A) &&
+        (page.stored().answers?.[LESSON_A]?.[2]?.correct === true) &&
+        (page.stored().answers?.[LESSON_A]?.[3]?.correct === true),
+      JSON.stringify(page.stored()),
+    );
+    check(
+      "A6-progress-two-step seeded lesson row reads 'Mastered' before reset",
+      !!rowFor(LESSON_A) && /Mastered/.test(rowStatus(LESSON_A)),
+      `row: ${JSON.stringify(rowStatus(LESSON_A))}`,
+    );
+
+    // Replace loadPage()'s confirm stub (returns true) with jsdom-native
+    // behaviour: NOT implemented, returns undefined, calls recorded.
+    const nativeConfirmCalls = [];
+    page.window.confirm = (msg) => {
+      nativeConfirmCalls.push(msg);
+      return undefined;
+    };
+
+    const resetBtn = page.window.document.querySelector(`button[data-lesson-id="${LESSON_A}"]`);
+    check("A6-progress-two-step per-lesson Reset button exists on the Progress page", !!resetBtn);
+    if (resetBtn) {
+      // --- 1st click: must ARM only, never reset, never call confirm. ---
+      resetBtn.click();
+      await sleep(1000);
+      const s1 = page.stored();
+      check(
+        "A6-progress-two-step a single click alone does NOT reset (completed/answers/started/last intact)",
+        (s1.completed ?? []).includes(LESSON_A) &&
+          !!s1.answers?.[LESSON_A] &&
+          (s1.started ?? []).includes(LESSON_A) &&
+          s1.last === LESSON_A,
+        JSON.stringify(s1),
+      );
+      check(
+        "A6-progress-two-step clicking reset never invokes a native window.confirm dialog",
+        nativeConfirmCalls.length === 0,
+        `native confirm calls: ${nativeConfirmCalls.length}`,
+      );
+      const armed = await waitFor("progress reset armed", () =>
+        /Click again to confirm/.test(resetBtn.textContent),
+      );
+      check(
+        "A6-progress-two-step first click arms the button ('Click again to confirm')",
+        armed,
+        `button text: ${JSON.stringify(resetBtn.textContent)}`,
+      );
+      const rowCancelBtn = [...(rowFor(LESSON_A)?.querySelectorAll("button") ?? [])].find((b) =>
+        /Cancel/.test(b.textContent),
+      );
+      check("A6-progress-two-step an armed reset offers a Cancel option", !!rowCancelBtn);
+      const otherBtn = page.window.document.querySelector(`button[data-lesson-id="${LESSON_B}"]`);
+      check(
+        "A6-progress-two-step arming one lesson does not arm another lesson's button",
+        !!otherBtn && /Reset/.test(otherBtn.textContent) && !/Click again/.test(otherBtn.textContent),
+      );
+
+      // --- Cancel: must disarm with no state change. ---
+      if (rowCancelBtn) {
+        rowCancelBtn.click();
+        const disarmed = await waitFor("progress reset disarmed", () =>
+          /Reset/.test(resetBtn.textContent) && !/Click again/.test(resetBtn.textContent),
+        );
+        check("A6-progress-two-step Cancel returns the button to 'Reset'", disarmed);
+        const sCancel = page.stored();
+        check(
+          "A6-progress-two-step Cancel leaves completed/answers/started/last intact",
+          (sCancel.completed ?? []).includes(LESSON_A) &&
+            !!sCancel.answers?.[LESSON_A] &&
+            (sCancel.started ?? []).includes(LESSON_A) &&
+            sCancel.last === LESSON_A,
+          JSON.stringify(sCancel),
+        );
+      } else {
+        check("A6-progress-two-step Cancel returns the button to 'Reset'", false, "no Cancel button to click");
+        check("A6-progress-two-step Cancel leaves completed/answers/started/last intact", false, "no Cancel button to click");
+      }
+
+      // --- 2nd click: arm again, then confirm on the armed button. ---
+      resetBtn.click();
+      const armedAgain = await waitFor("progress reset armed again", () =>
+        /Click again to confirm/.test(resetBtn.textContent),
+      );
+      check("A6-progress-two-step second arming shows 'Click again to confirm' again", armedAgain);
+      resetBtn.click();
+      const cleared = await waitFor("progress two-step reset applied", () => {
+        const s = page.stored();
+        return (
+          !(s.completed ?? []).includes(LESSON_A) &&
+          !(s.started ?? []).includes(LESSON_A) &&
+          !(s.answers ?? {})[LESSON_A] &&
+          s.last !== LESSON_A
+        );
+      });
+      check(
+        "A6-progress-two-step second click performs the reset (completed/answers/started/last cleared)",
+        cleared,
+        JSON.stringify(page.stored()),
+      );
+      check(
+        "A6-progress-two-step reset clears last to empty (it pointed at this lesson)",
+        page.stored().last === "",
+        JSON.stringify(page.stored().last),
+      );
+      check(
+        "A6-progress-two-step reset leaves the lesson draft alone",
+        (page.stored().drafts ?? {})[LESSON_A] === "x = 1",
+        JSON.stringify(page.stored().drafts),
+      );
+      check(
+        "A6-progress-two-step other lesson in the same module is still Completed",
+        (page.stored().completed ?? []).includes(LESSON_B),
+        JSON.stringify(page.stored().completed),
+      );
+      const recomputed = await waitFor("progress chapter recomputed", () => /Completed 1 \/ 2/.test(page.text()));
+      check("A6-progress-two-step chapter recomputed to Completed 1 / 2", recomputed, page.text().slice(0, 400));
+      check(
+        "A6-progress-two-step reset still never invoked a native window.confirm dialog",
+        nativeConfirmCalls.length === 0,
+        `native confirm calls: ${nativeConfirmCalls.length}`,
+      );
+      check(
+        "A6-progress-two-step button is back to 'Reset' after the reset",
+        /Reset/.test(resetBtn.textContent) && !/Click again/.test(resetBtn.textContent),
+      );
+      const backToNew = await waitFor("progress lesson back to New", () => {
+        const row = rowFor(LESSON_A);
+        return !!row && /New/.test(row.textContent);
+      });
+      check("A6-progress-two-step reset lesson row shows New again", backToNew);
+      // --- Nothing re-records the lesson while staying on this page. ---
+      await sleep(1500);
+      const sAfter = page.stored();
+      check(
+        "A6-progress-two-step no re-record while staying on the page (started keeps only the other lesson, last stays '')",
+        !(sAfter.started ?? []).includes(LESSON_A) &&
+          (sAfter.started ?? []).includes(LESSON_B) &&
+          sAfter.last === "",
+        JSON.stringify({ started: sAfter.started, last: sAfter.last }),
+      );
+      postResetJson = page.window.localStorage.getItem(STORAGE_KEY);
+    }
+    page.close();
+
+    // --- Reload: the reset must persist (no lesson-mount effect runs
+    //     on the Progress page, so started/last must stay cleared too).
+    if (postResetJson) {
+      const reloaded = await loadPage("/progress", postResetJson, "My Progress");
+      check(
+        "A6-progress-two-step reset persists across reload (completed still cleared)",
+        !(reloaded.stored().completed ?? []).includes(LESSON_A),
+        JSON.stringify(reloaded.stored().completed),
+      );
+      check(
+        "A6-progress-two-step reset persists across reload (answers still cleared)",
+        !(reloaded.stored().answers ?? {})[LESSON_A],
+        JSON.stringify(reloaded.stored().answers),
+      );
+      check(
+        "A6-progress-two-step reset persists across reload (started/last still cleared for this lesson)",
+        !(reloaded.stored().started ?? []).includes(LESSON_A) && reloaded.stored().last === "",
+        JSON.stringify({ started: reloaded.stored().started, last: reloaded.stored().last }),
+      );
+      const rowReloaded = reloaded.window.document
+        .querySelector(`button[data-lesson-id="${LESSON_A}"]`)
+        ?.closest(".progress-row");
+      check(
+        "A6-progress-two-step lesson row still shows New after reload",
+        !!rowReloaded && /New/.test(rowReloaded.textContent.replace(/\s+/g, " ").trim()),
+      );
+      reloaded.close();
+    } else {
+      check("A6-progress-two-step reset persists across reload (completed still cleared)", false, "no post-reset state captured (reset step failed)");
+      check("A6-progress-two-step reset persists across reload (answers still cleared)", false, "no post-reset state captured (reset step failed)");
+      check("A6-progress-two-step reset persists across reload (started/last still cleared for this lesson)", false, "no post-reset state captured (reset step failed)");
+      check("A6-progress-two-step lesson row still shows New after reload", false, "no post-reset state captured (reset step failed)");
+    }
   }
 
   // --- Worker C: A7 — v1 state (no `completed`) migrates losslessly; export has it ---

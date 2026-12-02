@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { ArrowRight, Bookmark, CircleCheck } from "lucide-react";
 import { Link } from "react-router-dom";
 import {
@@ -24,6 +25,12 @@ import { PageHeader } from "./PageHeader";
  */
 export function ProgressPage() {
   const { label, state, update } = useAcademy();
+  // Per-lesson reset two-step confirm (replaces native window.confirm,
+  // which never surfaces in the cloud test browser, so the reset could
+  // never run): first click arms that lesson's button, second click
+  // performs the reset. One id at a time, so arming one lesson never
+  // arms another row's button.
+  const [armedLessonId, setArmedLessonId] = useState<string | null>(null);
   const mastered = LESSONS.filter((lesson) => masteryCount(state, lesson.id) === 2).length;
   const bookmarked = LESSONS.filter((lesson) => state.bookmarked.includes(lesson.id));
   return (
@@ -115,27 +122,42 @@ export function ProgressPage() {
                 aria-label={lesson.title[state.ui] + " " + label("assessment score", "ਮੁਲਾਂਕਣ ਅੰਕ")}
               />
               <strong>{score}/2</strong>
+              {/* Per-lesson reset, visually secondary. Drafts are left
+                  alone (resetLesson handles it). Two-step in-app
+                  confirm — no native dialog anywhere on this path:
+                  first click arms this lesson's button, second click
+                  performs the reset, Cancel disarms. */}
               <button
                 type="button"
                 className="button secondary small"
                 data-lesson-id={lesson.id}
                 onClick={() => {
-                  if (
-                    window.confirm(
-                      label(
-                        "Reset progress for this lesson? This clears its completed mark and answers.",
-                        // DRAFT Punjabi — owner to confirm
-                        "ਇਸ ਪਾਠ ਦੀ ਤਰੱਕੀ ਮੁੜ ਸੈੱਟ ਕਰਣੀ ਹੈ? ਇਸ ਨਾਲ ਇਸ ਦਾ ਪੂਰਾ ਹੋਣ ਦਾ ਨਿਸ਼ਾਨ ਅਤੇ ਜਵਾਬ ਮਿਟ ਜਾਣਗੇ।",
-                      ),
-                    )
-                  ) {
-                    update(resetLesson(state, lesson.id));
+                  if (armedLessonId !== lesson.id) {
+                    setArmedLessonId(lesson.id);
+                    return;
                   }
+                  setArmedLessonId(null);
+                  update(resetLesson(state, lesson.id));
                 }}
               >
                 {/* DRAFT Punjabi — owner to confirm */}
-                {label("Reset", "ਮੁੜ ਸੈੱਟ ਕਰੋ")}
+                {armedLessonId === lesson.id
+                  ? label("Click again to confirm", "ਦੁਬਾਰਾ ਕਲਿੱਕ ਕਰਕੇ ਪੁਸ਼ਟੀ ਕਰੋ")
+                  : label("Reset", "ਮੁੜ ਸੈੱਟ ਕਰੋ")}
               </button>
+              {armedLessonId === lesson.id && (
+                <>
+                  {" "}
+                  <button
+                    type="button"
+                    className="button secondary small"
+                    onClick={() => setArmedLessonId(null)}
+                  >
+                    {/* DRAFT Punjabi — owner to confirm */}
+                    {label("Cancel", "ਰੱਦ ਕਰੋ")}
+                  </button>
+                </>
+              )}
             </div>
           );
         })}

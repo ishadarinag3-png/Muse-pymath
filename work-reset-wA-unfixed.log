@@ -1,0 +1,169 @@
+Building /tmp/pymath-unfixed with PYMATH_BASE=/ ...
+Build OK.
+(node:4963) ExperimentalWarning: VM Modules is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+PASS: A1 course page shows chapter 'Not started' for a fresh learner
+PASS: A2 opening a lesson records it as started
+PASS: A2 opening a lesson does NOT mark it completed
+PASS: A2 opened lesson shows 'In progress' on the roadmap
+PASS: A2 chapter pill is 'Not started' after opening (not completing) one of its lessons
+PASS: A2 chapter counts read 'Completed 0 / 2 · Mastered 0 / 2' after opening one lesson
+PASS: A3 'Mark as completed' button is present on the lesson page
+PASS: A3 button is a real <button> with aria-pressed
+PASS: A3 clicking marks the lesson completed in localStorage
+PASS: A3 button becomes 'Completed ✓' after clicking
+PASS: A3 lesson is still Completed after a reload
+PASS: A4 first control-flow lesson completed via UI
+PASS: A4 second control-flow lesson completed via UI
+PASS: A4 chapter pill is 'Completed' when all its lessons are completed
+PASS: A4 chapter shows a green checkmark (CircleCheck) when Completed
+PASS: A6 per-lesson reset control is present
+FAIL: A6 first click arms the reset ('Click again to confirm')
+FAIL: A6 Cancel option appears once armed
+FAIL: A6 arming alone clears nothing — {"ui":"en","reading":"both","theme":"light","last":"","started":["python-conditions"],"bookmarked":[],"answers":{},"drafts":{"python-loops":"x = 1"},"coding":[],"projects":[],"completed":[]}
+FAIL: A6 reset uses no native confirm dialog — confirm calls: 1
+FAIL: A6 Cancel disarms (label back to Reset progress) — no Cancel button found
+FAIL: A6 Cancel clears nothing — no Cancel button found
+PASS: A6 reset control is present again after Cancel
+FAIL: A6 second arming works after Cancel
+PASS: A6 reset clears completed mark, answers, started and last
+PASS: A6 reset leaves the lesson draft alone
+FAIL: A6 reset still uses no native confirm dialog — confirm calls: 2
+PASS: A6 lesson stays Not started after reset (not re-recorded)
+PASS: A6 lesson button is back to 'Mark as completed' after reset
+PASS: A6-two-step seeded lesson is completed and mastered before reset
+PASS: A6-two-step seeded lesson button shows 'Completed ✓' before reset
+PASS: A6-two-step Assessment pill reads 'Lesson mastered' before reset
+PASS: A6-two-step per-lesson reset control is present
+PASS: A6-two-step a single click alone does NOT reset (completed/answers/started/last intact)
+FAIL: A6-two-step clicking reset never invokes a native window.confirm dialog — native confirm calls: 1
+FAIL: A6-two-step first click arms the button ('Click again to confirm') — buttons now: ["Skip to content","","Search lessons…","","Bookmark","Completed ✓","Hide explanation","Previous step","Next step","Check answer","Check answer","Check answer","Check answer","Reset progress for this lesson",""]
+FAIL: A6-two-step an armed reset offers a Cancel option
+FAIL: A6-two-step Cancel returns the button to 'Reset progress for this lesson' — no Cancel button to click
+FAIL: A6-two-step Cancel leaves completed/answers/started/last intact — no Cancel button to click
+FAIL: A6-two-step second arming shows 'Click again to confirm' again — no armed confirm button after re-clicking reset
+FAIL: A6-two-step second click performs the reset (completed/answers/started/last cleared) — {"ui":"en","reading":"both","theme":"light","last":"python-loops","started":["python-loops"],"bookmarked":[],"answers":{"python-loops":{"2":{"correct":true,"attempts":1},"3":{"correct":true,"attempts":1}}},"drafts":{"python-loops":"x = 1"},"coding":[],"projects":[],"completed":["python-loops"]}
+FAIL: A6-two-step reset clears last to empty (it pointed at this lesson) — "python-loops"
+PASS: A6-two-step reset leaves the lesson draft alone
+FAIL: A6-two-step lesson button is back to 'Mark as completed' after reset
+FAIL: A6-two-step Assessment pill no longer reads 'Lesson mastered' after reset
+FAIL: A6-two-step mount effect does NOT re-record the lesson (started stays empty, last stays '') — {"started":["python-loops"],"last":"python-loops"}
+FAIL: A6-two-step reset persists across reload (completed still cleared) — ["python-loops"]
+FAIL: A6-two-step reset persists across reload (answers still cleared) — {"python-loops":{"2":{"correct":true,"attempts":1},"3":{"correct":true,"attempts":1}}}
+FAIL: A6-two-step lesson still shows 'Mark as completed' after reload
+PASS: A1-dash dashboard shows Chapters completed 0 / 67 for a fresh learner
+PASS: A1-dash dashboard shows Chapters remaining 67 for a fresh learner
+PASS: A1-dash dashboard shows Lessons completed 0 for a fresh learner
+PASS: A1-dash progress page Chapters section has one row per module (67)
+PASS: A1-dash every chapter row status is Not started for a fresh learner
+PASS: A1-dash no chapter row shows a checkmark for a fresh learner
+PASS: A5 dashboard Lessons completed counts manual + mastered (2 / 160)
+PASS: A5 dashboard Lessons mastered counts assessment 2/2 only (1 / 160)
+PASS: A5 dashboard Chapters completed counts the finished chapter (1 / 67)
+PASS: A5 dashboard Chapters remaining is 66
+PASS: A5 progress lesson rows show both Mastered and Completed words
+PASS: A5 chapter control-flow counts Completed 2 / 2 and Mastered 1 / 2
+PASS: A5 completed chapter shows a green checkmark (CircleCheck)
+PASS: A5-lesson-button mastered-only lesson shows 'Mark as completed'
+PASS: A5-lesson-button Assessment pill reads 'Lesson mastered'
+PASS: A5-lesson-button click shows 'Completed ✓'
+PASS: A5-lesson-button click adds the id to stored.completed
+PASS: A5-lesson-button second click returns to 'Mark as completed'
+PASS: A5-lesson-button stored.completed is empty after un-marking
+PASS: A5-lesson-button Assessment pill still reads 'Lesson mastered' after toggle
+PASS: A6-progress per-lesson Reset button exists on the Progress page
+PASS: A6-progress Reset button is labelled Reset
+FAIL: A6-progress first click arms the reset ('Click again to confirm')
+FAIL: A6-progress Cancel option appears once armed
+PASS: A6-progress arming one lesson does not arm another lesson's button
+FAIL: A6-progress arming alone clears nothing — {"ui":"en","reading":"both","theme":"light","last":"","started":["python-loops"],"bookmarked":[],"answers":{},"drafts":{},"coding":[],"projects":[],"completed":["python-loops"]}
+FAIL: A6-progress reset uses no native confirm dialog — confirm calls: 1
+FAIL: A6-progress Cancel disarms (label back to Reset) — no Cancel button found
+FAIL: A6-progress Cancel clears nothing — no Cancel button found
+FAIL: A6-progress second arming works after Cancel
+PASS: A6-progress reset clears completed mark, answers, started and last
+PASS: A6-progress other lesson in the same module is still Completed
+PASS: A6-progress chapter recomputed to Completed 1 / 2
+FAIL: A6-progress reset still uses no native confirm dialog — confirm calls: 3
+PASS: A6-progress button is back to 'Reset' after the reset
+PASS: A6-progress reset lesson row shows New again
+PASS: A6-progress-two-step seeded lesson is completed and mastered before reset
+PASS: A6-progress-two-step seeded lesson row reads 'Mastered' before reset
+PASS: A6-progress-two-step per-lesson Reset button exists on the Progress page
+PASS: A6-progress-two-step a single click alone does NOT reset (completed/answers/started/last intact)
+FAIL: A6-progress-two-step clicking reset never invokes a native window.confirm dialog — native confirm calls: 1
+FAIL: A6-progress-two-step first click arms the button ('Click again to confirm') — button text: "Reset"
+FAIL: A6-progress-two-step an armed reset offers a Cancel option
+PASS: A6-progress-two-step arming one lesson does not arm another lesson's button
+FAIL: A6-progress-two-step Cancel returns the button to 'Reset' — no Cancel button to click
+FAIL: A6-progress-two-step Cancel leaves completed/answers/started/last intact — no Cancel button to click
+FAIL: A6-progress-two-step second arming shows 'Click again to confirm' again
+FAIL: A6-progress-two-step second click performs the reset (completed/answers/started/last cleared) — {"ui":"en","reading":"both","theme":"light","last":"python-conditions","started":["python-conditions","python-loops"],"bookmarked":[],"answers":{"python-conditions":{"2":{"correct":true,"attempts":1},"3":{"correct":true,"attempts":1}}},"drafts":{"python-conditions":"x = 1"},"coding":[],"projects":[],"completed":["python-conditions","python-loops"]}
+FAIL: A6-progress-two-step reset clears last to empty (it pointed at this lesson) — "python-conditions"
+PASS: A6-progress-two-step reset leaves the lesson draft alone
+PASS: A6-progress-two-step other lesson in the same module is still Completed
+FAIL: A6-progress-two-step chapter recomputed to Completed 1 / 2 — Skip to contentPyMathACADEMYOVERVIEWDashboardLearning RoadmapLEARNMathematics AcademyPython AcademyMachine Learning AcademyLABORATORIESMath LaboratoryPython Coding LabPractice & AssessmentsProjects WorkshopPERSONALMy ProgressSettingsMy workspaceLocal learner profileMy ProgressSearch lessons…Interface languageEnglishਪੰਜਾਬੀMy ProgressReview assessment results and return to saved lessons.Lessons star
+FAIL: A6-progress-two-step reset still never invoked a native window.confirm dialog — native confirm calls: 3
+PASS: A6-progress-two-step button is back to 'Reset' after the reset
+FAIL: A6-progress-two-step reset lesson row shows New again
+FAIL: A6-progress-two-step no re-record while staying on the page (started keeps only the other lesson, last stays '') — {"started":["python-conditions","python-loops"],"last":"python-conditions"}
+FAIL: A6-progress-two-step reset persists across reload (completed still cleared) — ["python-conditions","python-loops"]
+FAIL: A6-progress-two-step reset persists across reload (answers still cleared) — {"python-conditions":{"2":{"correct":true,"attempts":1},"3":{"correct":true,"attempts":1}}}
+FAIL: A6-progress-two-step reset persists across reload (started/last still cleared for this lesson) — {"started":["python-conditions","python-loops"],"last":"python-conditions"}
+FAIL: A6-progress-two-step lesson row still shows New after reload
+PASS: A7 v1 state loads: old fields intact, completed defaults to []
+PASS: A7 v1 state keeps last
+PASS: A7 clear-data warning names manually completed marks
+PASS: A7 settings Export button exists
+PASS: A7 export JSON was captured
+PASS: A7 export JSON contains "completed"
+PASS: A7 export JSON keeps the old fields
+
+RESULT: 70 PASS / 46 FAIL
+Failures:
+- A6 first click arms the reset ('Click again to confirm')
+- A6 Cancel option appears once armed
+- A6 arming alone clears nothing — {"ui":"en","reading":"both","theme":"light","last":"","started":["python-conditions"],"bookmarked":[],"answers":{},"drafts":{"python-loops":"x = 1"},"coding":[],"projects":[],"completed":[]}
+- A6 reset uses no native confirm dialog — confirm calls: 1
+- A6 Cancel disarms (label back to Reset progress) — no Cancel button found
+- A6 Cancel clears nothing — no Cancel button found
+- A6 second arming works after Cancel
+- A6 reset still uses no native confirm dialog — confirm calls: 2
+- A6-two-step clicking reset never invokes a native window.confirm dialog — native confirm calls: 1
+- A6-two-step first click arms the button ('Click again to confirm') — buttons now: ["Skip to content","","Search lessons…","","Bookmark","Completed ✓","Hide explanation","Previous step","Next step","Check answer","Check answer","Check answer","Check answer","Reset progress for this lesson",""]
+- A6-two-step an armed reset offers a Cancel option
+- A6-two-step Cancel returns the button to 'Reset progress for this lesson' — no Cancel button to click
+- A6-two-step Cancel leaves completed/answers/started/last intact — no Cancel button to click
+- A6-two-step second arming shows 'Click again to confirm' again — no armed confirm button after re-clicking reset
+- A6-two-step second click performs the reset (completed/answers/started/last cleared) — {"ui":"en","reading":"both","theme":"light","last":"python-loops","started":["python-loops"],"bookmarked":[],"answers":{"python-loops":{"2":{"correct":true,"attempts":1},"3":{"correct":true,"attempts":1}}},"drafts":{"python-loops":"x = 1"},"coding":[],"projects":[],"completed":["python-loops"]}
+- A6-two-step reset clears last to empty (it pointed at this lesson) — "python-loops"
+- A6-two-step lesson button is back to 'Mark as completed' after reset
+- A6-two-step Assessment pill no longer reads 'Lesson mastered' after reset
+- A6-two-step mount effect does NOT re-record the lesson (started stays empty, last stays '') — {"started":["python-loops"],"last":"python-loops"}
+- A6-two-step reset persists across reload (completed still cleared) — ["python-loops"]
+- A6-two-step reset persists across reload (answers still cleared) — {"python-loops":{"2":{"correct":true,"attempts":1},"3":{"correct":true,"attempts":1}}}
+- A6-two-step lesson still shows 'Mark as completed' after reload
+- A6-progress first click arms the reset ('Click again to confirm')
+- A6-progress Cancel option appears once armed
+- A6-progress arming alone clears nothing — {"ui":"en","reading":"both","theme":"light","last":"","started":["python-loops"],"bookmarked":[],"answers":{},"drafts":{},"coding":[],"projects":[],"completed":["python-loops"]}
+- A6-progress reset uses no native confirm dialog — confirm calls: 1
+- A6-progress Cancel disarms (label back to Reset) — no Cancel button found
+- A6-progress Cancel clears nothing — no Cancel button found
+- A6-progress second arming works after Cancel
+- A6-progress reset still uses no native confirm dialog — confirm calls: 3
+- A6-progress-two-step clicking reset never invokes a native window.confirm dialog — native confirm calls: 1
+- A6-progress-two-step first click arms the button ('Click again to confirm') — button text: "Reset"
+- A6-progress-two-step an armed reset offers a Cancel option
+- A6-progress-two-step Cancel returns the button to 'Reset' — no Cancel button to click
+- A6-progress-two-step Cancel leaves completed/answers/started/last intact — no Cancel button to click
+- A6-progress-two-step second arming shows 'Click again to confirm' again
+- A6-progress-two-step second click performs the reset (completed/answers/started/last cleared) — {"ui":"en","reading":"both","theme":"light","last":"python-conditions","started":["python-conditions","python-loops"],"bookmarked":[],"answers":{"python-conditions":{"2":{"correct":true,"attempts":1},"3":{"correct":true,"attempts":1}}},"drafts":{"python-conditions":"x = 1"},"coding":[],"projects":[],"completed":["python-conditions","python-loops"]}
+- A6-progress-two-step reset clears last to empty (it pointed at this lesson) — "python-conditions"
+- A6-progress-two-step chapter recomputed to Completed 1 / 2 — Skip to contentPyMathACADEMYOVERVIEWDashboardLearning RoadmapLEARNMathematics AcademyPython AcademyMachine Learning AcademyLABORATORIESMath LaboratoryPython Coding LabPractice & AssessmentsProjects WorkshopPERSONALMy ProgressSettingsMy workspaceLocal learner profileMy ProgressSearch lessons…Interface languageEnglishਪੰਜਾਬੀMy ProgressReview assessment results and return to saved lessons.Lessons star
+- A6-progress-two-step reset still never invoked a native window.confirm dialog — native confirm calls: 3
+- A6-progress-two-step reset lesson row shows New again
+- A6-progress-two-step no re-record while staying on the page (started keeps only the other lesson, last stays '') — {"started":["python-conditions","python-loops"],"last":"python-conditions"}
+- A6-progress-two-step reset persists across reload (completed still cleared) — ["python-conditions","python-loops"]
+- A6-progress-two-step reset persists across reload (answers still cleared) — {"python-conditions":{"2":{"correct":true,"attempts":1},"3":{"correct":true,"attempts":1}}}
+- A6-progress-two-step reset persists across reload (started/last still cleared for this lesson) — {"started":["python-conditions","python-loops"],"last":"python-conditions"}
+- A6-progress-two-step lesson row still shows New after reload
