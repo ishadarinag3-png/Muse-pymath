@@ -224,11 +224,20 @@ function PracticeAssessment({ lesson }: { lesson: Lesson }) {
       <section className="panel lesson-section" id="practice" tabIndex={-1}>
         <h2>{label("Practice", "ਅਭਿਆਸ")}</h2>
         {lesson.questions.slice(0, 2).map((question, i) => (
-          <div key={question.kind}>
+          <div key={i}>
             <h3>
-              {i === 0
-                ? label("Guided exercise", "ਮਾਰਗਦਰਸ਼ਿਤ ਅਭਿਆਸ")
-                : label("Independent practice", "ਸੁਤੰਤਰ ਅਭਿਆਸ")}
+              {/* Audit-2 item 4(c): the heading used to come from position
+                  (first = Guided, second = Independent), which mislabelled
+                  the second question in the 69 lessons whose first two
+                  questions are both "guided" (census over all 160 lessons,
+                  2026-12-02). It now comes from question.kind. The first
+                  two kinds are only guided/independent anywhere, so any
+                  other kind falls back to "Guided exercise". The Punjabi
+                  heading strings below are drafts for owner confirmation. */}
+              {label(
+                question.kind === "independent" ? "Independent practice" : "Guided exercise",
+                question.kind === "independent" ? "ਸੁਤੰਤਰ ਅਭਿਆਸ" : "ਮਾਰਗਦਰਸ਼ਿਤ ਅਭਿਆਸ",
+              )}
             </h3>
             <Exercise item={question} lessonId={lesson.id} index={i} />
           </div>
@@ -362,6 +371,19 @@ function LessonReader({ lesson }: { lesson: Lesson }) {
           </select>
         </label>
       </div>
+      {/*
+        simpleExplanation (present on 23 Python lessons; never rendered in
+        the bundle — audit-2 item 7): the opening plain-words explanation,
+        shown directly under the title, before "What you'll learn".
+        Bilingual via BilingualText, like every other lesson section.
+        Punjabi heading is a draft for owner confirmation.
+      */}
+      {lesson.simpleExplanation && (
+        <section className="panel lesson-section">
+          <h2>{label("In simple words", "ਸਰਲ ਸ਼ਬਦਾਂ ਵਿੱਚ")}</h2>
+          <BilingualText text={lesson.simpleExplanation} />
+        </section>
+      )}
       <section className="panel lesson-section">
         <h2>{label("What you’ll learn", "ਤੁਸੀਂ ਕੀ ਸਿੱਖੋਗੇ")}</h2>
         <ul className="objectives">

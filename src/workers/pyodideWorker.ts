@@ -27,8 +27,15 @@
  * Message out: { kind: "ready" }              (once per worker lifetime)
  *              { kind: "started" }            (per run, after packages load)
  *              { kind: "result", result: { error, errorLine, trace,
- *                traceTruncated, output, outputTruncated } }
+ *                traceTruncated, output, stderr, outputTruncated } }
  *              { kind: "failure", message }
+ *
+ * `error` is a real exception only; `stderr` is the run's standard-error
+ * text (logging, warnings), reported separately and never treated as
+ * failure. The Lab's "Check output" compares `output + stderr` against
+ * the lesson's documented output (stdout first, then stderr — the two
+ * streams are separate buffers, so order across them is not preserved;
+ * no current lesson interleaves them).
  *
  * The embedded Python `run_student(source, tracing, checks)` runs the code
  * in a fresh namespace ({"__name__": "__main__"}), optionally with a
@@ -40,12 +47,38 @@
  *
  * TensorFlow is NOT in Pyodide (no wasm wheel exists): the three TF
  * lessons (ml-cnn, ml-neural-networks, ml-rnn-lstm) still raise
- * ModuleNotFoundError in the lab. That is disclosed honestly in the Lab
- * (see PythonLab.tsx), not worked around — there is no fake fix.
+ * ModuleNotFoundError in the lab. Seaborn is NOT in Pyodide either — no
+ * seaborn wheel exists in the 0.27.7 package index (verified against the
+ * published pyodide-lock.json, 351 packages, and by a real run,
+ * 2026-12-02): the two seaborn lessons (ml-setup, ml-seaborn-plots)
+ * still raise ModuleNotFoundError. Both limits are disclosed honestly in
+ * the Lab (see PythonLab.tsx), not worked around — there is no fake fix.
+ * Net: 24 of the 29 package lessons load in the lab (the P1-1 plan's
+ * "26/29" was wrong — it counted seaborn as loadable).
+ *
+ * Audit-2 item 4(b): the loader's own chatter must not pollute the
+ * measured output. loadPackagesFromImports prints "Loading …" / "Loaded
+ * …" (and "… already loaded …" on later runs) to stdout, so the worker
+ * attaches a DISCARD sink during the load phase and only attaches the
+ * real buffers after the packages load. It also warms the source's
+ * top-level imports in the load phase (extractTopLevelImports), so
+ * first-import side effects — notably matplotlib building its font cache,
+ * which prints to stderr — happen before the measured run starts.
+ * Both steps run under the Lab's 60 s package-load allowance, not the
+ * 8 s execution limit.
+ *
+ * Audit-2 item 4(c): stderr is NOT merged into `error` any more.
+ * `error` carries only a real exception (parsed.error); stderr content
+ * (logging, warnings) is reported in its own `stderr` field, displayed
+ * separately by the Lab and counted toward the output check — never
+ * treated as failure.
  */
 /// <reference lib="webworker" />
 
-const RUNNER_PYTHON = `
+/** The embedded runner, exported so the real-Pyodide end-to-end check
+ *  (`tools/pyodide-e2e-audit2.mjs`) can run the exact same code the worker
+ *  runs, instead of a copy that could drift. */
+export const RUNNER_PYTHON = `
 import json
 import sys
 import traceback
@@ -127,8 +160,9 @@ interface Pyodide {
   runPython: (code: string) => unknown;
   /** P1-1: scan the source for imports and load the matching packages
    *  from Pyodide's own package index (numpy, pandas, scikit-learn,
-   *  scipy, matplotlib, seaborn, pillow). Does not install from PyPI
-   *  and cannot load TensorFlow — see the header note. */
+   *  scipy, matplotlib, pillow). Does not install from PyPI and cannot
+   *  load TensorFlow or Seaborn — neither is in the 0.27.7 index (see
+   *  the header note). */
   loadPackagesFromImports: (source: string) => Promise<void>;
 }
 
@@ -142,6 +176,78 @@ interface RunMessage {
   source: string;
   trace: boolean;
   checks?: string;
+}
+
+export interface ParsedRun {
+  error: string;
+  errorLine: number | null;
+  trace: { line: number; scope: string; values: Record<string, string> }[];
+  traceTruncated: boolean;
+}
+
+export interface LabRunResult extends ParsedRun {
+  output: string;
+  /** Standard-error text, kept separate from `error` (audit-2 item 4c). */
+  stderr: string;
+  outputTruncated: boolean;
+}
+
+/**
+ * Audit-2 item 4(c): assemble the result WITHOUT merging stderr into
+ * `error`. Only a real exception (parsed.error) fails a run; stderr
+ * content (logging, warnings) is reported in its own field for display
+ * and for the Lab's output check — never treated as failure. The output
+ * cap still covers both streams (outputTruncated ORs them).
+ */
+export function assembleResult(
+  parsed: ParsedRun,
+  stdoutText: string,
+  stderrText: string,
+  stdoutTruncated: boolean,
+  stderrTruncated: boolean,
+): LabRunResult {
+  return {
+    ...parsed,
+    output: stdoutText,
+    stderr: stderrText,
+    error: parsed.error,
+    outputTruncated: stdoutTruncated || stderrTruncated,
+  };
+}
+
+/**
+ * Audit-2 item 4(b): top-level import statements in the source, as full
+ * dotted paths ("matplotlib.pyplot", "sklearn.metrics"). Only column-0
+ * `import X` / `from X import ...` lines count; indented, commented-out
+ * and string-literal imports are skipped. Used to warm imports in the
+ * load phase (see onmessage); it is a line scan, not a full parse, so a
+ * multi-line string starting at column 0 with "import ..." inside it
+ * would be warmed too — harmless (the module is imported again by exec,
+ * or not at all).
+ */
+export function extractTopLevelImports(source: string): string[] {
+  const found: string[] = [];
+  const seen = new Set<string>();
+  const add = (name: string) => {
+    if (name && !seen.has(name)) {
+      seen.add(name);
+      found.push(name);
+    }
+  };
+  for (const rawLine of String(source ?? "").split("\n")) {
+    if (!/^(import|from)\s/.test(rawLine)) continue;
+    const line = rawLine.split("#")[0].trim();
+    if (line.startsWith("import ")) {
+      for (const part of line.slice("import ".length).split(",")) {
+        const name = /^[A-Za-z_][\w.]*/.exec(part.trim())?.[0];
+        if (name) add(name);
+      }
+    } else {
+      const name = /^from\s+([A-Za-z_][\w.]*)\s+import\s+/.exec(line)?.[1];
+      if (name) add(name);
+    }
+  }
+  return found;
 }
 
 /**
@@ -172,40 +278,65 @@ self.onmessage = async (event: MessageEvent<RunMessage>) => {
     if (!activePyodide || !activeRunner) {
       throw new Error("Pyodide failed to initialise.");
     }
-    // Fresh stdout/stderr buffers per run, re-attached every message —
-    // this is what keeps one run's output out of the next.
+    const data = event.data ?? {};
+    // Fresh stdout/stderr buffers per run — created here, but attached
+    // only AFTER the load phase (below), so loader chatter never reaches
+    // the measured output.
     const stdout = makeBuffer();
     const stderr = makeBuffer();
-    activePyodide.setStdout({ write: stdout.write });
-    activePyodide.setStderr({ write: stderr.write });
     activePyodide.setStdin({ stdin: () => undefined });
-    const data = event.data ?? {};
+    // Audit-2 item 4(b): loadPackagesFromImports prints "Loading …" /
+    // "Loaded …" (and "… already loaded …" on later runs) to stdout —
+    // without a discard sink those lines land in the measured output and
+    // "Check output" can never pass for a package lesson (verified with
+    // real Pyodide 0.27.7, 2026-12-02). Discard loader-phase output.
+    const discard: { write: (chunk: Uint8Array) => number } = {
+      write: (chunk) => chunk.length,
+    };
+    activePyodide.setStdout(discard);
+    activePyodide.setStderr(discard);
     // P1-1: load the packages this run's source imports, BEFORE exec.
     // The `checks` string is not scanned: no current project check
     // imports a package (verified in the Phase 2 handover test).
     await activePyodide.loadPackagesFromImports(data.source);
+    // Audit-2 item 4(b): warm the imports the source names, still with
+    // the discard sink attached. First-import side effects (notably
+    // matplotlib building its font cache, which prints to stderr) then
+    // happen in the unmeasured load phase instead of the measured run.
+    // Best-effort: a failed pre-import is swallowed — exec raises the
+    // real error (e.g. ModuleNotFoundError for seaborn/TensorFlow).
+    // Pre-imports run under the Lab's 60 s package-load allowance, not
+    // the 8 s execution limit, by design (environment warm-up, like the
+    // package download itself).
+    for (const moduleName of extractTopLevelImports(data.source)) {
+      try {
+        activePyodide.runPython(`import ${moduleName}`);
+      } catch {
+        // Swallowed: exec below reports the real failure.
+      }
+    }
+    // Attach the real buffers now: everything from here on is the
+    // student's own output, measured by the Lab.
+    activePyodide.setStdout({ write: stdout.write });
+    activePyodide.setStderr({ write: stderr.write });
     // P1-2: the Lab starts its 8-second execution timer on `started`,
     // so package-download time is not charged against execution.
     self.postMessage({ kind: "started" });
     const parsed = JSON.parse(
       activeRunner(data.source, data.trace, data.checks ?? ""),
-    ) as {
-      error: string;
-      errorLine: number | null;
-      trace: { line: number; scope: string; values: Record<string, string> }[];
-      traceTruncated: boolean;
-    };
+    ) as ParsedRun;
     activePyodide.runPython("import sys; sys.stdout.flush(); sys.stderr.flush()");
     // No `destroy()` per run (P1-2): the run_student proxy is kept alive
     // for the worker's lifetime; terminating the worker discards it.
     self.postMessage({
       kind: "result",
-      result: {
-        ...parsed,
-        output: stdout.text(),
-        error: [stderr.text().trimEnd(), parsed.error].filter(Boolean).join("\n"),
-        outputTruncated: stdout.truncated() || stderr.truncated(),
-      },
+      result: assembleResult(
+        parsed,
+        stdout.text(),
+        stderr.text(),
+        stdout.truncated(),
+        stderr.truncated(),
+      ),
     });
   } catch (error) {
     self.postMessage({ kind: "failure", message: String(error) });

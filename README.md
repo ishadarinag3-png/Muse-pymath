@@ -113,7 +113,9 @@ bundle by a reproducible script and is stored as clean TypeScript:
 - `src/styles/` — CSS copied from the built bundle (byte-identical).
 - `tools/` — `extract-data.mjs`, `verify-extraction.mjs`,
   `test-graph-parser.mjs`, `test-worker-c-fixes.mjs`, `p1-1-test/`,
-  `verify-fixes.sh` (the adapted 16-check harness).
+  `verify-fixes.sh` (the adapted 16-check harness),
+  `validate-data.mjs` (CI data-integrity gate — see below),
+  `check-audit2.mjs` (jsdom DOM assertions for the second audit).
 
 ## P0/P1 audit fixes applied in source
 
@@ -132,16 +134,82 @@ viewer, comment stripping, CI gates, progress visibility) are NOT in this
 repo — outlines exist in
 `~/workspace/your_files/pymath-audit-fix-2026-12-02/FIX-OUTLINE-P2-P3.md`.
 
+## Second audit (2026-12-02) — triage and fixes (Worker A)
+
+The second audit (of the v10 build, 134 lessons, Chromium + Pyodide 0.27.7)
+was triaged against this source; each claim was re-verified, not taken on
+trust. Full evidence in `work-audit2-wA.md`.
+
+| Audit item | Verdict | What was done |
+| --- | --- | --- |
+| 3 — Quiz (OOP) project wiring | FIXED (already) | Shared `PROJECTS` drives Lab select, Workshop, Progress; jsdom confirms both projects offered, `?project=quiz-oop-project` matches the dropdown, Progress lists both |
+| 5 — Graph Lab arbitrary JS | FIXED (already) | `new Function` / `eval(` occur 0 times in `src/`; parser tests 152/152; `x.constructor.constructor(...)()` payloads error with zero side effects |
+| 6 — Export without import | FIXED (already) | Import Progress UI in Settings, validated through `sanitizeState`; malformed input rejected (23/23 Worker C tests) |
+| 9 — Hand-patched build output | FIXED (already) | Clean source is the fix; `verify-extraction.mjs` re-run: 0 unexpected diffs across all 160 lessons (10 accepted diffs, 5 of them the audit-2 answer shortenings) |
+| 1 — Skip link throws users to the dashboard | FIXED | Skip link is now a `<button>` that focuses `<main>` in place (Layout.tsx); the `<base href>` in 404.html is untouched — P0-3 depends on it. jsdom-verified on a deep-linked lesson URL; real-browser behaviour still NOT VERIFIED |
+| 2 — Answers longer than the 100-char input | FIXED | 5 answers over 100 chars found across all 160 lessons (audit named 2; v11/v12 added 3) and shortened without changing the checked meaning; dropped detail stays in each question's solution text. `validate-data.mjs` check (a) now gates this |
+| 7 — `simpleExplanation` never renders | FIXED | Rendered under the lesson title as "In simple words" / "ਸਰਲ ਸ਼ਬਦਾਂ ਵਿੱਚ" (LessonPage.tsx); jsdom-verified on two lessons. Punjabi heading is a draft for owner confirmation |
+
+`validate-data.mjs` also caught a real defect the audit had not named: the
+Practice block keyed its two exercises by `question.kind`, and 69 lessons
+open with two `guided` questions, so the two exercises shared one React
+key. LessonPage.tsx now keys by index (as the Assessment block already
+did); check (d) gates the source against a return of `key={question.kind}`.
+
+## Fix-pass (2026-12-02) — both second-audit verifiers' defects
+
+The independent reviewer returned READY and the fact-and-source verifier
+returned SOURCES FAIL (scoped to five defects). The fix-pass closed all
+five; full evidence in `work-audit2-fixpass.md`.
+
+- **D1** — the new stderr heading in the Lab had an English "Punjabi"
+  half (`label("Standard error output", "Standard Error Output")`). It
+  now reads `label("Standard error output", "ਸਟੈਂਡਰਡ ਗਲਤੀ ਆਉਟਪੁੱਟ")`,
+  a hand-written draft for owner confirmation. A sweep of the audit-2
+  changes found no other new string with an English PA half (the
+  remaining English-PA lookalikes — "Output Console", "Monaco Editor" —
+  predate this task and are in the v12 bundle).
+- **D2** — the 12-case real-Pyodide run was report-only (its script and
+  scratch were deleted). Re-run with the runner and its log kept in the
+  repo: `tools/pyodide-e2e-audit2.mjs` + `tools/pyodide-e2e-audit2.log`
+  — **12 PASS / 0 FAIL** against real Pyodide 0.27.7 (7 lessons pass,
+  seaborn ×2 and TensorFlow ×1 fail with the expected
+  `ModuleNotFoundError`, a real exception still fails, logging-only
+  passes), using the worker's own `extractTopLevelImports` /
+  `assembleResult` / `RUNNER_PYTHON` (the runner is now exported from
+  `pyodideWorker.ts` for this check). Downloads use curl, not Node
+  fetch, which hangs against this environment's egress proxy; the
+  Pyodide cache lives in `os.tmpdir()` and re-downloads when deleted.
+- **D3** — in-file draft comments now mark every new Punjabi string
+  from the audit-2 fixes (stderr heading, TF/Seaborn honest notes, Lab
+  footer, Practice headings, shelve/logging/matplotlib/pillow/ml-setup
+  note rewrites); the simpleExplanation heading already had one.
+- **D4 + polish** — Worker B's report no longer calls the duplicate-keys
+  claim "REFUTED" (it was FIXED by Worker A; this report had observed
+  the post-fix source); Worker A's stale line numbers (413→441,
+  135–139→156–160, types.ts 190→192) and the "each slug exists exactly
+  once in `src/data/`" wording are corrected; the validator header
+  comment (d) is past tense; the `check-audit2.mjs` log line lists only
+  the two real project ids; `python-text-files` codeNotes[9..14] are
+  reworded to past tense (12 new `ACCEPTED_DIFFS` entries).
+- **D5** — there is no `.git` in this workspace copy (checked: no `.git`
+  anywhere under `~/workspace`), so branch/push state cannot be verified
+  here; it must be confirmed from a git checkout by the main agent. No
+  git state was invented and no push was made.
+
 ## Tests
 
 ```sh
 npx tsc --noEmit --strict                 # typecheck (must exit 0)
 npm run build                             # production build (must exit 0)
+node tools/validate-data.mjs              # data-integrity gate: answers ≤100 chars, 4 questions/lesson, no duplicate ids, no kind-keys, prerequisites + modules resolve (must exit 0)
+node --experimental-vm-modules tools/check-audit2.mjs  # jsdom DOM assertions: skip link, simpleExplanation, project wiring, import UI (must exit 0, 9/9)
 node tools/verify-extraction.mjs          # extraction vs the v12 bundle
 node tools/test-graph-parser.mjs          # 152 parser tests (P0-1)
 node tools/test-worker-c-fixes.mjs        # 23 P1-3/P1-4/D1 tests
 node tools/p1-1-test/check-imports.mjs   # 29-lesson import table (P1-1)
 node tools/p1-1-test/check-static.mjs    # 33 loader/lifecycle checks
+node tools/pyodide-e2e-audit2.mjs        # real-Pyodide 0.27.7 end-to-end, 12 cases (needs network on a cold cache; log: tools/pyodide-e2e-audit2.log)
 bash tools/verify-fixes.sh                # 16-check harness vs dist/
 ```
 
@@ -160,10 +228,13 @@ node --experimental-vm-modules vmrender.mjs <pages-dir> /Muse-pymath \
 ## Honest limits
 
 - Live-browser behaviour is NOT verified in this environment: Monaco
-  editing, real Pyodide package loads and the 29-lesson runner check, Graph
-  Lab interaction, 404 deep-link boot in a real browser, dark-mode
-  rendering, and the 60 s package-load allowance by measurement. These need
-  the main agent's live-browser check before deployment.
+  editing, real Pyodide package loads in a real browser and the 29-lesson
+  runner check, Graph Lab interaction, 404 deep-link boot in a real
+  browser, dark-mode rendering, and the 60 s package-load allowance by
+  measurement. These need the main agent's live-browser check before
+  deployment. (The worker's Pyodide flow itself IS verified outside the
+  browser: `tools/pyodide-e2e-audit2.mjs` runs the 12-case flow against
+  real Pyodide 0.27.7 in Node, 12/12 PASS — see the fix-pass section.)
 - The entry script in `dist/index.html` still uses an absolute asset URL
   (`/Muse-pymath/assets/…`) — Vite's HTML handling, not the
   `renderBuiltUrl` setting (which makes JS chunk and worker URLs relative).
@@ -179,6 +250,18 @@ node --experimental-vm-modules vmrender.mjs <pages-dir> /Muse-pymath \
 - `RECONSTRUCTION-REPORT.md` — what was reconstructed, verification
   counts, build status with exact commands and exit codes, P0/P1 status per
   item, harness results, honest limits, owner-confirmation list.
+- `work-audit2-wA.md` — second-audit triage (Worker A): per-item verdicts
+  with file + quoted-code/test evidence, the three fixes, the CI data
+  validator, exact commands with exit codes, and honest limits.
+- `work-audit2-wB.md` — second-audit triage (Worker B): items 4, 6 (second
+  half), 8, the Seaborn census correction, the loader/stderr fixes.
+- `REVIEW-audit2.md` — independent review of both workers: READY.
+- `VERIFICATION-audit2-fact-source.md` — fact-and-source verification:
+  SOURCES FAIL (scoped to defects D1–D5, all closed by the fix-pass).
+- `work-audit2-fixpass.md` — fix-pass: every verifier defect (D1–D5) and
+  polish item, file + quoted old/new, and verification results.
+- `tools/pyodide-e2e-audit2.mjs` + `tools/pyodide-e2e-audit2.log` —
+  real-Pyodide 0.27.7 end-to-end runner and its 12/12 PASS log.
 - `EXTRACTION-REPORT.md`, `SCAFFOLD-REPORT.md`, `REVIEW-phase1.md`,
   `VERIFICATION-phase1.md` — Phase 1 evidence.
 - `~/workspace/your_files/pymath-audit-fix-2026-12-02/` — the audit

@@ -76,9 +76,13 @@ const EXPECTED = {
 };
 
 // Pyodide 0.27.7 package-index mapping for the top-level modules.
+// Corrected 2026-12-02 (audit-2, Worker B): seaborn is NOT in the
+// 0.27.7 index — pyodide-lock.json lists 351 packages and no seaborn,
+// and a real run raises ModuleNotFoundError. The plan's "26/29 loadable"
+// counted it as loadable; the true count is 24/29 (see A5).
 const PACKAGE_OF = {
   numpy: "numpy", pandas: "pandas", sklearn: "scikit-learn", scipy: "scipy",
-  matplotlib: "matplotlib", seaborn: "seaborn", PIL: "pillow",
+  matplotlib: "matplotlib", seaborn: "NOT-IN-PYODIDE", PIL: "pillow",
   sqlite3: "(stdlib)", sys: "(stdlib)", os: "(stdlib)", io: "(stdlib)",
   tensorflow: "NOT-IN-PYODIDE",
 };
@@ -128,14 +132,20 @@ for (const p of data.projects) {
 console.log(`A4 project checks import nothing: ${a4Fail === 0 ? "PASS" : "FAIL"}`);
 
 // A5: loadability roll-up — lessons whose every non-stdlib import is in the Pyodide index.
-let loadable = 0, tfOnly = 0;
+// Corrected 2026-12-02 (audit-2, Worker B): seaborn is NOT in the index,
+// so 24/29 loadable and 5 blocked (3 TensorFlow + 2 seaborn) — the plan's
+// "26/29" counted seaborn as loadable.
+let loadable = 0, blocked = 0;
 for (const [id] of Object.entries(EXPECTED)) {
   const mods = extractImports(byId.get(id).code);
   const pkgs = mods.map((m) => PACKAGE_OF[m]);
-  if (pkgs.includes("NOT-IN-PYODIDE")) tfOnly++;
+  if (pkgs.includes("NOT-IN-PYODIDE")) blocked++;
   else loadable++;
 }
-console.log(`A5 loadable via loadPackagesFromImports: ${loadable}/29; blocked on TensorFlow only: ${tfOnly}/29`);
+console.log(`A5 loadable via loadPackagesFromImports: ${loadable}/29; blocked (TensorFlow or Seaborn): ${blocked}/29`);
+if (loadable !== 24 || blocked !== 5) {
+  console.log(`A5 FAIL: expected 24 loadable / 5 blocked, got ${loadable} / ${blocked}`);
+}
 
 // A6: python-data-libraries commented numpy/pandas imports must NOT count.
 const ddl = byId.get("python-data-libraries");
@@ -146,6 +156,6 @@ const joinLessons = ["simultaneous-equations", "polynomial-basics", "polynomial-
 const joinBad = joinLessons.filter((id) => extractImports(byId.get(id)?.code ?? "").some((m) => NON_STDLIB.has(m)));
 console.log(`A7 join-array lessons stdlib-only: ${joinBad.length === 0 ? "PASS" : "FAIL " + JSON.stringify(joinBad)}`);
 
-const totalFail = failures + a1Fail + (a2Bad.length ? 1 : 0) + (unknown.length ? 1 : 0) + a4Fail + (joinBad.length ? 1 : 0);
+const totalFail = failures + a1Fail + (a2Bad.length ? 1 : 0) + (unknown.length ? 1 : 0) + a4Fail + (joinBad.length ? 1 : 0) + ((loadable !== 24 || blocked !== 5) ? 1 : 0);
 console.log(totalFail === 0 ? "RESULT: ALL P1-1 TABLE CHECKS PASSED" : `RESULT: ${totalFail} CHECK GROUP(S) FAILED`);
 process.exit(totalFail === 0 ? 0 : 1);

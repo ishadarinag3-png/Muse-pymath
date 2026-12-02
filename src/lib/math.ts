@@ -71,10 +71,25 @@ export function normalizeGurmukhiDigits(value: string): string {
     .replace(/[੦-੯]/g, (char) => String(char.charCodeAt(0) - 2662));
 }
 
+/** BigInt gcd (for fraction/ratio reduction; the numeric `gcd` above uses `%` on numbers). */
+function gcdBigInt(a: bigint, b: bigint): bigint {
+  let x = a < 0n ? -a : a;
+  let y = b < 0n ? -b : b;
+  while (y !== 0n) [x, y] = [y, x % y];
+  return x === 0n ? 1n : x;
+}
+
 /**
  * `Ar` — canonical form of a free-text answer: normalise, collapse
- * whitespace, canonicalise fractions (a/b via BigInt) and ratios (a:b),
- * numbers via Number -> String, anything else lower-cased.
+ * whitespace, canonicalise fractions (a/b via BigInt, REDUCED so 2/4 is
+ * 1/2 — audit-2 item 4b) and ratios (a:b, likewise reduced), numbers via
+ * Number -> String (leading-dot decimals such as .5 and strict thousands
+ * separators such as 1,000 are accepted), anything else lower-cased.
+ *
+ * Deliberate limits (audit-2, 2026-12-02): commas are stripped ONLY in a
+ * strict Western thousands pattern (1,000 / 1,000,000) — "2,3" is left
+ * alone (a European decimal comma) and Indian grouping ("1,00,000") is
+ * not accepted. A zero denominator is returned unreduced ("1/0").
  */
 export function normalizeAnswer(value: string): string {
   const text = normalizeGurmukhiDigits(value)
@@ -82,12 +97,30 @@ export function normalizeAnswer(value: string): string {
     .trim()
     .replace(/\s+/g, " ");
   const fraction = /^([+-]?\d+)\s*\/\s*([+-]?\d+)$/.exec(text);
-  if (fraction) return `${BigInt(fraction[1])}/${BigInt(fraction[2])}`;
+  if (fraction) {
+    const n = BigInt(fraction[1]);
+    const d = BigInt(fraction[2]);
+    if (d === 0n) return `${n}/${d}`;
+    const g = gcdBigInt(n, d);
+    const sn = d < 0n ? -n : n;
+    const sd = d < 0n ? -d : d;
+    const rn = sn / g;
+    const rd = sd / g;
+    return rd === 1n ? String(rn) : `${rn}/${rd}`;
+  }
   const ratio = /^(\d+)\s*[:∶]\s*(\d+)$/.exec(text);
-  if (ratio) return `${BigInt(ratio[1])}:${BigInt(ratio[2])}`;
-  return /^[+-]?\d+(\.\d+)?$/.test(text) && Number.isFinite(Number(text))
-    ? String(Number(text))
-    : text.toLowerCase();
+  if (ratio) {
+    const a = BigInt(ratio[1]);
+    const b = BigInt(ratio[2]);
+    if (b === 0n) return `${a}:${b}`;
+    const g = gcdBigInt(a, b);
+    return `${a / g}:${b / g}`;
+  }
+  let cleaned = text;
+  if (/^[+-]?\d{1,3}(,\d{3})+(\.\d*)?$/.test(cleaned)) cleaned = cleaned.replace(/,/g, "");
+  return /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(cleaned) && Number.isFinite(Number(cleaned))
+    ? String(Number(cleaned))
+    : cleaned.toLowerCase();
 }
 
 /**

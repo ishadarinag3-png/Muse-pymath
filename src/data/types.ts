@@ -184,8 +184,10 @@ export interface Lesson {
   /** KaTeX display equation; present on ~31 of 160 lessons. */
   equation?: string;
   /**
-   * Legacy field, present on 24 Python lessons, never rendered anywhere
-   * in the bundle. Kept in the type so the data stays faithful.
+   * Plain-words opening explanation, present on 23 Python lessons.
+   * Never rendered in the v12 bundle (audit-2 item 7); rendered by
+   * LessonPage.tsx directly under the lesson title since the audit-2 fix.
+   * (The "24" in the old comment was wrong — the count is 23.)
    */
   simpleExplanation?: BilingualText;
   furtherReading?: Reference[];

@@ -56,8 +56,11 @@ check("new string 'Packages took too long to load.' present", lab.includes("Pack
 check("60s constant defined", lab.includes("const PACKAGE_LOAD_TIMEOUT_MS = 60_000;"));
 
 // --- P1-1: Lab disclosure ----------------------------------------------------
-check("footer lists loadable packages", lab.includes("It can load NumPy, pandas, scikit-learn, SciPy, Matplotlib, Seaborn and Pillow."));
-check("footer names TensorFlow as outside the lab", lab.includes("Interactive input, TensorFlow and desktop-only packages are outside this lab."));
+check("footer lists loadable packages", lab.includes("It can load NumPy, pandas, scikit-learn, SciPy, Matplotlib and Pillow."));
+check("footer names TensorFlow and Seaborn as outside the lab", lab.includes("Interactive input, TensorFlow, Seaborn and desktop-only packages are outside this lab."));
+// Audit-2 (Worker B, 2026-12-02): seaborn is NOT in Pyodide 0.27.7, so it
+// moved from the loadable list to the outside-the-lab list.
+check("footer does not list Seaborn as loadable", !lab.includes("Matplotlib, Seaborn and Pillow"));
 check("old footer text gone", !lab.includes("Interactive input and additional Python packages are outside this lab."));
 check("TF honest note present (EN)", lab.includes("Honest lab note: TensorFlow is not available in the browser PythonLab"));
 check("TF honest note present (PA draft)", lab.includes("ਇਮਾਨਦਾਰ ਲੈਬ ਨੋਟ: TensorFlow Browser PythonLab ਵਿੱਚ ਉਪਲਬਧ ਨਹੀਂ ਹੈ"));

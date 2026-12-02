@@ -166,10 +166,20 @@ export function Layout() {
     (entry) => entry.to === location.pathname,
   );
 
-  // Scroll to top on route change, unless the URL carries a hash.
+  // Scroll to top on route change, unless the URL carries a hash, and
+  // move keyboard focus to the main content so the new page is announced
+  // (audit-2 item 4d). With a hash the target handles focus itself (e.g.
+  // #practice focuses the practice section), so this effect leaves focus
+  // alone. The focus target is #main-content — the same element the skip
+  // link points at, not a second focus mechanism. The effect also runs
+  // on the first load, where focusing the main content is the same
+  // starting point a keyboard user gets from the skip link.
   useEffect(() => {
     setNavOpen(false);
-    if (!location.hash) window.scrollTo(0, 0);
+    if (!location.hash) {
+      window.scrollTo(0, 0);
+      document.getElementById("main-content")?.focus({ preventScroll: true });
+    }
   }, [location.pathname, location.hash]);
 
   // While the drawer is open: focus the first nav link, and auto-close
@@ -188,9 +198,22 @@ export function Layout() {
 
   return (
     <div className="app-shell">
-      <a className="skip-link" href="#main-content">
+      {/*
+        Skip link as a button, not a plain `#main-content` anchor: the
+        404.html SPA fallback carries <base href="/Muse-pymath/">, and a
+        fragment-only href resolves against that base, so the old anchor
+        sent users to the dashboard (/) on every refreshed/deep-linked
+        page instead of to the main content. A button focuses <main>
+        in place and never navigates. The base tag itself must stay —
+        P0-3 (router basename / 404 fallback) depends on it.
+      */}
+      <button
+        type="button"
+        className="skip-link"
+        onClick={() => document.getElementById("main-content")?.focus()}
+      >
         {label("Skip to content", "ਸਮੱਗਰੀ ਉੱਤੇ ਜਾਓ")}
-      </a>
+      </button>
       <aside
         ref={sidebarRef}
         className={navOpen ? "sidebar sidebar-open" : "sidebar"}

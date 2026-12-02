@@ -26,11 +26,16 @@
  * `coding` / `projects`.
  *
  * §P1-1: the worker loads the packages the student's source imports
- * before executing it, so the 26 loadable lessons (numpy, pandas,
- * scikit-learn, SciPy, Matplotlib, Seaborn, Pillow) run in the lab.
- * TensorFlow is NOT in Pyodide: the three TF lessons below still raise
- * ModuleNotFoundError, and the Lab shows the honest-note disclosure in
- * the Hint panel for them instead of pretending otherwise.
+ * before executing it, so the 24 loadable lessons (numpy, pandas,
+ * scikit-learn, SciPy, Matplotlib, Pillow) run in the lab. TensorFlow is
+ * NOT in Pyodide and neither is Seaborn (verified against the 0.27.7
+ * package index, 2026-12-02): the three TF lessons and the two seaborn
+ * lessons still raise ModuleNotFoundError, and the Lab shows the
+ * honest-note disclosure in the Hint panel for them instead of
+ * pretending otherwise.
+ * §Audit-2 item 4(c): stderr is reported separately from real errors —
+ * a run that only writes to stderr (logging) is not a failure, and the
+ * "Check output" comparison uses stdout followed by stderr.
  */
 import { Component, Suspense, lazy, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -85,6 +90,20 @@ const TENSORFLOW_LESSON_IDS: ReadonlySet<string> = new Set([
   "ml-rnn-lstm",
 ]);
 
+/**
+ * Audit-2 item 4(b): Seaborn is not in Pyodide 0.27.7 either (no wheel
+ * in the package index — verified against pyodide-lock.json and by a
+ * real run, 2026-12-02), so these two lessons cannot run in the lab.
+ * Same disclosure pattern as TENSORFLOW_LESSON_IDS above: the note is
+ * also the last codeNotes entry of ml-setup (ml-seaborn-plots already
+ * discloses it in codeNotes[1]). If the wording ever changes, edit both
+ * copies together.
+ */
+const SEABORN_LESSON_IDS: ReadonlySet<string> = new Set([
+  "ml-setup",
+  "ml-seaborn-plots",
+]);
+
 /** Local error boundary for the lazy Monaco chunk (the bundle's `ue`). */
 class MonacoErrorBoundary extends Component<{ fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
@@ -110,6 +129,8 @@ interface TraceEvent {
 
 interface LabResult {
   output: string;
+  /** Standard-error text (logging, warnings) — displayed separately, never a failure. */
+  stderr: string;
   error: string;
   errorLine: number | null;
   trace: TraceEvent[];
@@ -327,10 +348,17 @@ function PythonLabRunner({
       setResult(data.result);
       setExecutedSource(code);
       if (mode === "check") {
+        // Audit-2 item 4(c): only a real exception fails a run — stderr
+        // (logging, warnings) is not an error. The expected output is
+        // stdout followed by stderr: the two streams are separate
+        // buffers, so order across them is not preserved — a lesson
+        // whose documented output interleaves the two cannot pass, and
+        // none does (python-debugging prints all stdout first).
         const passed =
           !data.result.error &&
           !data.result.outputTruncated &&
-          (project !== null || data.result.output === (lesson.output ?? "") + "\n");
+          (project !== null ||
+            data.result.output + data.result.stderr === (lesson.output ?? "") + "\n");
         setCheck(passed ? "match" : "mismatch");
         if (passed) {
           if (project) {
@@ -514,6 +542,18 @@ function PythonLabRunner({
           <pre className="terminal" aria-live="polite" data-testid="python-output">
             {result?.output ?? ""}
           </pre>
+          {result?.stderr ? (
+            <>
+              {/* Audit-2 item 4(c), fix-pass 2026-12-02: the Punjabi half
+                  below is a manually-written draft for owner confirmation
+                  ("standard" and "output" kept as transliterated technical
+                  terms, per house style). */}
+              <h3>{label("Standard error output", "ਸਟੈਂਡਰਡ ਗਲਤੀ ਆਉਟਪੁੱਟ")}</h3>
+              <pre className="terminal" aria-live="polite" data-testid="python-stderr">
+                {result.stderr}
+              </pre>
+            </>
+          ) : null}
           <h3>
             {label("Errors", "ਗਲਤੀਆਂ")}
             {result?.errorLine
@@ -558,11 +598,23 @@ function PythonLabRunner({
                 : label("Hint and expected output", "ਇਸ਼ਾਰਾ ਅਤੇ ਉਮੀਦ ਕੀਤਾ Output")}
             </summary>
             <p>{(project ? project.guidance[0] : lesson.codeNotes[0])[state.ui]}</p>
+            {/* Audit-2 fix-pass 2026-12-02: the Punjabi half of the honest
+                lab note below is a draft for owner confirmation. */}
             {!project && TENSORFLOW_LESSON_IDS.has(lesson.id) && (
               <p>
                 {label(
                   "Honest lab note: TensorFlow is not available in the browser PythonLab, so this lesson runs on the learner's own computer, where TensorFlow is installed; it will not run in the lab.",
                   "ਇਮਾਨਦਾਰ ਲੈਬ ਨੋਟ: TensorFlow Browser PythonLab ਵਿੱਚ ਉਪਲਬਧ ਨਹੀਂ ਹੈ, ਇਸ ਲਈ ਇਹ ਪਾਠ ਆਪਣੇ ਕੰਪਿਊਟਰ ਉੱਤੇ ਚਲਾਓ, ਜਿੱਥੇ TensorFlow ਇੰਸਟਾਲ ਹੈ; ਇਹ ਲੈਬ ਵਿੱਚ ਨਹੀਂ ਚੱਲੇਗਾ।",
+                )}
+              </p>
+            )}
+            {/* Audit-2 fix-pass 2026-12-02: the Punjabi half of the honest
+                lab note below is a draft for owner confirmation. */}
+            {!project && SEABORN_LESSON_IDS.has(lesson.id) && (
+              <p>
+                {label(
+                  "Honest lab note: Seaborn is not available in the browser PythonLab, so this lesson runs on the learner's own computer, where Seaborn is installed; it will not run in the lab.",
+                  "ਇਮਾਨਦਾਰ ਲੈਬ ਨੋਟ: Seaborn Browser PythonLab ਵਿੱਚ ਉਪਲਬਧ ਨਹੀਂ ਹੈ, ਇਸ ਲਈ ਇਹ ਪਾਠ ਆਪਣੇ ਕੰਪਿਊਟਰ ਉੱਤੇ ਚਲਾਓ, ਜਿੱਥੇ Seaborn ਇੰਸਟਾਲ ਹੈ; ਇਹ ਲੈਬ ਵਿੱਚ ਨਹੀਂ ਚੱਲੇਗਾ।",
                 )}
               </p>
             )}
@@ -649,10 +701,13 @@ function PythonLabRunner({
           </div>
         </section>
       )}
+      {/* Audit-2 fix-pass 2026-12-02: the Punjabi half of the footer note
+          below (loadable-package list corrected: Seaborn is NOT loadable)
+          is a draft for owner confirmation. */}
       <p className="muted runtime-note">
         {label(
-          "The lab runs your code in a browser worker. It can load NumPy, pandas, scikit-learn, SciPy, Matplotlib, Seaborn and Pillow. Interactive input, TensorFlow and desktop-only packages are outside this lab. Run code you trust.",
-          "ਲੈਬ ਤੁਹਾਡਾ ਕੋਡ Browser Worker ਵਿੱਚ ਚਲਾਉਂਦੀ ਹੈ। ਇਹ NumPy, pandas, scikit-learn, SciPy, Matplotlib, Seaborn ਅਤੇ Pillow ਲੋਡ ਕਰ ਸਕਦੀ ਹੈ। Interactive input, TensorFlow ਅਤੇ Desktop ਵਾਲੇ Packages ਇੱਥੇ ਉਪਲਬਧ ਨਹੀਂ ਹਨ। ਭਰੋਸੇਯੋਗ ਕੋਡ ਚਲਾਓ।",
+          "The lab runs your code in a browser worker. It can load NumPy, pandas, scikit-learn, SciPy, Matplotlib and Pillow. Interactive input, TensorFlow, Seaborn and desktop-only packages are outside this lab. Run code you trust.",
+          "ਲੈਬ ਤੁਹਾਡਾ ਕੋਡ Browser Worker ਵਿੱਚ ਚਲਾਉਂਦੀ ਹੈ। ਇਹ NumPy, pandas, scikit-learn, SciPy, Matplotlib ਅਤੇ Pillow ਲੋਡ ਕਰ ਸਕਦੀ ਹੈ। Interactive input, TensorFlow, Seaborn ਅਤੇ Desktop ਵਾਲੇ Packages ਇੱਥੇ ਉਪਲਬਧ ਨਹੀਂ ਹਨ। ਭਰੋਸੇਯੋਗ ਕੋਡ ਚਲਾਓ।",
         )}
       </p>
     </>

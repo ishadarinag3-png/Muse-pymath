@@ -1602,7 +1602,7 @@ export const mlLessons: Lesson[] = [
           "en": "What is the key difference between boosting and bagging?",
           "pa": "Boosting ਅਤੇ Bagging ਵਿਚਕਾਰ ਮੁੱਖ ਅੰਤਰ ਕੀ ਹੈ?",
         },
-        "answer": "Boosting trains predictors one after another, each fixing the last one's errors; bagging trains them independently in parallel",
+        "answer": "Boosting trains one after another, each fixing the last one's errors; bagging trains in parallel",
         "hint": {
           "en": "Think about the order the models are trained in.",
           "pa": "ਸੋਚੋ ਕਿ Models ਕਿਸ ਕ੍ਰਮ ਵਿੱਚ ਸਿਖਾਏ ਜਾਂਦੇ ਹਨ।",
@@ -2048,7 +2048,7 @@ export const mlLessons: Lesson[] = [
           "en": "Which cluster does the new point (5, 5) join, and why?",
           "pa": "ਨਵਾਂ ਬਿੰਦੂ (5, 5) ਕਿਸ Cluster ਵਿੱਚ ਮਿਲਦਾ ਹੈ, ਅਤੇ ਕਿਉਂ?",
         },
-        "answer": "Cluster 0, because it is exactly the same distance from both centres (√24.5, about 4.95 each way) and the tie goes to the first centre",
+        "answer": "Cluster 0, because it is the same distance from both centres and the tie goes to the first centre",
         "hint": {
           "en": "k-means assigns each point to its nearest centre.",
           "pa": "k-means ਹਰ ਬਿੰਦੂ ਨੂੰ ਇਸ ਦੇ ਨੇੜਲੇ Centre ਨਾਲ ਜੋੜਦਾ ਹੈ।",
@@ -2242,6 +2242,11 @@ export const mlLessons: Lesson[] = [
         "en": "If an import line gives an error, that library is not installed yet: install it before the next lesson.",
         "pa": "ਜੇ Import ਲਾਈਨ Error ਦਿੰਦੀ ਹੈ, ਤਾਂ ਉਹ Library ਅਜੇ Install ਨਹੀਂ ਹੈ: ਅਗਲੇ Lesson ਤੋਂ ਪਹਿਲਾਂ ਇਸ ਨੂੰ Install ਕਰੋ।",
       },
+      // Audit-2 fix-pass 2026-12-02: the Punjabi text in this entry was rewritten by hand; it is a draft for owner confirmation.
+      {
+        "en": "Honest lab note: Seaborn is not available in the browser PythonLab, so this lesson runs on the learner's own computer, where Seaborn is installed; it will not run in the lab.",
+        "pa": "ਇਮਾਨਦਾਰ ਲੈਬ ਨੋਟ: Seaborn Browser PythonLab ਵਿੱਚ ਉਪਲਬਧ ਨਹੀਂ ਹੈ, ਇਸ ਲਈ ਇਹ ਪਾਠ ਆਪਣੇ ਕੰਪਿਊਟਰ ਉੱਤੇ ਚਲਾਓ, ਜਿੱਥੇ Seaborn ਇੰਸਟਾਲ ਹੈ; ਇਹ ਲੈਬ ਵਿੱਚ ਨਹੀਂ ਚੱਲੇਗਾ।",
+      },
     ],
     "mistake": {
       "en": "Do not download the book's old installer files, such as Anaconda3-5.1.0 or Anaconda3-5.2.0 from the Python 3.7 era: they are out of date. And do not skip the version check: a lesson that fails with ModuleNotFoundError is almost always a missing install, not a mistake in the code.",
@@ -2288,14 +2293,15 @@ export const mlLessons: Lesson[] = [
           "en": "Why can the browser lab not run the code in this lesson?",
           "pa": "Browser Lab ਇਸ Lesson ਦਾ Code ਕਿਉਂ ਨਹੀਂ ਚਲਾ ਸਕਦੀ?",
         },
-        "answer": "it has no libraries loaded and no network",
+        "answer": "Seaborn is not available in the browser lab",
         "hint": {
           "en": "No NumPy, no pandas, no network.",
           "pa": "ਕੋਈ NumPy ਨਹੀਂ, ਕੋਈ pandas ਨਹੀਂ, ਕੋਈ Network ਨਹੀਂ।",
         },
+        // Audit-2 fix-pass 2026-12-02: the Punjabi text in this entry was rewritten by hand; it is a draft for owner confirmation.
         "solution": {
-          "en": "The browser lab has no libraries loaded and no network, so NumPy, pandas, Matplotlib and Seaborn cannot run there.",
-          "pa": "Browser Lab ਵਿੱਚ ਕੋਈ Library Load ਨਹੀਂ ਹੈ ਅਤੇ ਕੋਈ Network ਨਹੀਂ ਹੈ, ਇਸ ਲਈ NumPy, pandas, Matplotlib ਅਤੇ Seaborn ਉੱਥੇ ਨਹੀਂ ਚੱਲ ਸਕਦੇ।",
+          "en": "Seaborn is not available in the browser lab's Python (Pyodide), so the import fails there; NumPy, pandas and Matplotlib do load in the lab. Run this lesson on your own computer or in Colab.",
+          "pa": "Seaborn Browser Lab ਦੀ Python (Pyodide) ਵਿੱਚ ਉਪਲਬਧ ਨਹੀਂ ਹੈ, ਇਸ ਲਈ ਉੱਥੇ Import ਅਸਫਲ ਹੁੰਦਾ ਹੈ; NumPy, pandas ਅਤੇ Matplotlib Lab ਵਿੱਚ Load ਹੁੰਦੇ ਹਨ। ਇਹ Lesson ਆਪਣੇ Computer ਉੱਤੇ ਜਾਂ Colab ਵਿੱਚ ਚਲਾਓ।",
         },
         "answerKind": undefined,
       },
@@ -5501,7 +5507,7 @@ export const mlLessons: Lesson[] = [
           "en": "Why does the code use layers.Input(shape=(2,)) as the first layer?",
           "pa": "Code ਪਹਿਲੀ Layer ਵਜੋਂ layers.Input(shape=(2,)) ਕਿਉਂ ਵਰਤਦਾ ਹੈ?",
         },
-        "answer": "It is the current Keras way to state the input shape, instead of the older input_shape on the first Dense layer",
+        "answer": "The current Keras way to state the input shape, not input_shape on the first Dense layer",
         "hint": {
           "en": "Keras 3 moved the input shape to its own layer.",
           "pa": "Keras 3 ਨੇ Input ਆਕਾਰ ਨੂੰ ਆਪਣੀ Layer ਵਿੱਚ ਲੈ ਗਿਆ।",

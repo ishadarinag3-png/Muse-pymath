@@ -23,6 +23,11 @@
  * A storage read/write failure marks storage unavailable; the app shows
  * the banner "Browser storage is unavailable. Changes may be lost when
  * you leave." (see Layout).
+ * Cross-tab sync (audit-2 item 6): a `storage` event for this key adopts
+ * the other tab's newer state (last write wins — see
+ * externalStateUpdate). First run with no stored state uses the OS
+ * colour-scheme preference as the theme default (audit-2 item 4f); a
+ * stored theme is never overridden.
  */
 import {
   createContext,
@@ -52,6 +57,28 @@ export const DEFAULT_STATE: AcademyState = {
   coding: [],
   projects: [],
 };
+
+/**
+ * Audit-2 item 4(f): the operating system's colour-scheme preference,
+ * used ONLY as the initial default when no stored theme choice exists.
+ * A stored theme is never overridden (see loadStoredState). Guarded for
+ * non-browser environments (no window / no matchMedia -> "light").
+ */
+export function preferredTheme(): AcademyState["theme"] {
+  if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+    try {
+      return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    } catch {
+      return "light";
+    }
+  }
+  return "light";
+}
+
+/** The state a learner with no stored preference starts from. */
+export function defaultState(): AcademyState {
+  return { ...DEFAULT_STATE, theme: preferredTheme() };
+}
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -167,11 +194,47 @@ export function looksLikeProgressData(value: unknown): boolean {
 export function loadStoredState(): LoadedState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw === null) return { state: { ...DEFAULT_STATE }, storageAvailable: true };
+    // No stored state at all: the OS colour-scheme preference is the
+    // initial theme (audit-2 item 4f). Any stored payload keeps its own
+    // theme — a stored preference is never overridden.
+    if (raw === null) return { state: defaultState(), storageAvailable: true };
     return { state: sanitizeState(JSON.parse(raw)), storageAvailable: true };
   } catch {
     return { state: { ...DEFAULT_STATE }, storageAvailable: false };
   }
+}
+
+/**
+ * Audit-2 item 6: translate a cross-tab `storage` event into the state
+ * this tab should adopt, or null when nothing should change.
+ *
+ * Rule — storage is the source of truth, last write wins. Another tab
+ * only ever writes through this same provider (sanitised state), so an
+ * event for our key with a well-formed payload is that tab's newer
+ * state; adopting it keeps this tab from overwriting it with stale data
+ * on its next save. This tab's in-progress work is component-local
+ * (form input, editor text) except for updates that are persisted
+ * immediately, so adopting cannot discard unsaved work; a change made
+ * here in the same tick as the other tab's write was already resolved
+ * as last-write-wins in storage itself.
+ * Ignored: other keys, corrupt JSON, JSON that is not progress data.
+ * Storage cleared elsewhere (newValue null) adopts the no-preference
+ * defaults, i.e. the OS theme default.
+ */
+export function externalStateUpdate(
+  key: string | null,
+  newValue: string | null,
+): AcademyState | null {
+  if (key !== STORAGE_KEY) return null;
+  if (newValue === null) return defaultState();
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(newValue);
+  } catch {
+    return null;
+  }
+  if (!looksLikeProgressData(parsed)) return null;
+  return sanitizeState(parsed);
 }
 
 /**
@@ -218,6 +281,22 @@ export function AcademyProvider({ children }: { children: ReactNode }) {
     }
   }, [state]);
 
+  // Cross-tab sync (audit-2 item 6): adopt another tab's newer state
+  // (see externalStateUpdate for the rule). The JSON comparison skips
+  // the no-op case where this tab already holds exactly what the other
+  // tab wrote, so adopting never triggers a redundant save.
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      const next = externalStateUpdate(event.key, event.newValue);
+      if (!next) return;
+      setState((prev) =>
+        event.newValue !== null && JSON.stringify(prev) === event.newValue ? prev : next,
+      );
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
+
   // Keep <html lang> and the theme in sync with state.
   useEffect(() => {
     document.documentElement.lang = state.ui === "pa" ? "pa" : "en";
@@ -227,7 +306,9 @@ export function AcademyProvider({ children }: { children: ReactNode }) {
   const update = useCallback((patch: Partial<AcademyState>) => {
     setState((prev) => ({ ...prev, ...patch }));
   }, []);
-  const reset = useCallback(() => setState({ ...DEFAULT_STATE }), []);
+  // Reset clears the stored preference, so the OS theme default applies
+  // again (audit-2 item 4f) rather than forcing "light".
+  const reset = useCallback(() => setState(defaultState()), []);
 
   const value = useMemo<AcademyContextValue>(
     () => ({
