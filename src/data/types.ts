@@ -257,4 +257,6 @@ export interface AcademyState {
   coding: string[];
   /** Completed project ids (max 2 known ids). */
   projects: string[];
+  /** Lesson ids the learner manually marked as completed (Phase A). */
+  completed: string[];
 }

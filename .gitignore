@@ -5,3 +5,4 @@ tools/node_modules
 tools/p1-1-test/bundle.mjs
 tools/p1-1-test/data.json
 .DS_Store
+dist-phase-a-test

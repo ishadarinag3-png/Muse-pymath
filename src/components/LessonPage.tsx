@@ -20,7 +20,7 @@
  * - Mounting a lesson records it as `last` + `started`.
  * - A `#practice` hash scrolls the Practice section into view and focuses it.
  */
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -35,8 +35,8 @@ import {
 } from "lucide-react";
 import { Link, useLocation, useParams } from "react-router-dom";
 import type { Diagram as DiagramData, Lesson, Question } from "../data/types";
-import { useAcademy, masteryCount } from "../lib/progress";
-import { LESSONS, LESSON_MAP, PROJECTS_PATH, QUIZ_LAB_URL, lessonUrl } from "../lib/catalog";
+import { useAcademy, chapterCounts, masteryCount, resetLesson, toggleCompleted } from "../lib/progress";
+import { LESSONS, LESSON_MAP, PROJECTS_PATH, QUIZ_LAB_URL, lessonUrl, lessonsByModule, moduleTitle } from "../lib/catalog";
 import { checkAnswer } from "../lib/math";
 import { BilingualText } from "./BilingualText";
 import { Diagram } from "./math/Diagram";
@@ -279,6 +279,16 @@ function LessonReader({ lesson }: { lesson: Lesson }) {
   const { label, state, update } = useAcademy();
   const { hash } = useLocation();
   const bookmarked = state.bookmarked.includes(lesson.id);
+  // Phase A: manual completion + chapter progress (module = chapter).
+  // D1 fix (reviewer): the button state is the MANUAL mark only
+  // (state.completed), not the derived completion (manual OR mastered).
+  // A mastered-but-not-manually-marked lesson shows "Mark as completed"
+  // here while its Assessment pill shows "Lesson mastered".
+  const completed = state.completed.includes(lesson.id);
+  const moduleLessons = lessonsByModule(lesson.module);
+  const positionInModule = moduleLessons.findIndex((item) => item.id === lesson.id) + 1;
+  const chapterCount = chapterCounts(state, lesson.module);
+  const chapterTitle = moduleTitle(lesson.module)?.[state.ui] ?? "";
   const position = LESSONS.indexOf(lesson);
   const previous = LESSONS[position - 1];
   const next = LESSONS[position + 1];
@@ -287,8 +297,18 @@ function LessonReader({ lesson }: { lesson: Lesson }) {
   const titleLang = state.reading === "en" ? "en" : state.ui;
   const labOperation = mathLabOperation(lesson.diagram, lesson.id);
   const references = [lesson.reference, ...(lesson.furtherReading ?? [])];
+  // Phase A (c): set by the per-lesson reset handler so the mount effect
+  // below does not immediately re-record this lesson as started/last
+  // after a reset (which would undo the reset and the lesson would never
+  // return to Not started while still on the page). Consumed once, by
+  // the effect run the reset itself triggers.
+  const skipNextRecordStarted = useRef(false);
 
   useEffect(() => {
+    if (skipNextRecordStarted.current) {
+      skipNextRecordStarted.current = false;
+      return;
+    }
     if (state.last === lesson.id && state.started.includes(lesson.id)) return;
     update({
       last: lesson.id,
@@ -330,26 +350,59 @@ function LessonReader({ lesson }: { lesson: Lesson }) {
             <span>·</span>{" "}
             <Clock3 size={15} /> {lesson.minutes} {label("min", "ਮਿੰਟ")}
           </div>
-          <button
-            type="button"
-            className={"button secondary bookmark-button" + (bookmarked ? " selected" : "")}
-            aria-pressed={bookmarked}
-            aria-label={
-              bookmarked
-                ? label("Remove bookmark", "ਬੁੱਕਮਾਰਕ ਹਟਾਓ")
-                : label("Bookmark lesson", "ਪਾਠ ਬੁੱਕਮਾਰਕ ਕਰੋ")
-            }
-            onClick={() =>
-              update({
-                bookmarked: bookmarked
-                  ? state.bookmarked.filter((id) => id !== lesson.id)
-                  : [...state.bookmarked, lesson.id],
-              })
-            }
-          >
-            <Bookmark size={18} fill={bookmarked ? "currentColor" : "none"} />{" "}
-            {bookmarked ? label("Bookmarked", "ਬੁੱਕਮਾਰਕ ਕੀਤਾ") : label("Bookmark", "ਬੁੱਕਮਾਰਕ")}
-          </button>
+          <div className="button-row">
+            <button
+              type="button"
+              className={"button secondary bookmark-button" + (bookmarked ? " selected" : "")}
+              aria-pressed={bookmarked}
+              aria-label={
+                bookmarked
+                  ? label("Remove bookmark", "ਬੁੱਕਮਾਰਕ ਹਟਾਓ")
+                  : label("Bookmark lesson", "ਪਾਠ ਬੁੱਕਮਾਰਕ ਕਰੋ")
+              }
+              onClick={() =>
+                update({
+                  bookmarked: bookmarked
+                    ? state.bookmarked.filter((id) => id !== lesson.id)
+                    : [...state.bookmarked, lesson.id],
+                })
+              }
+            >
+              <Bookmark size={18} fill={bookmarked ? "currentColor" : "none"} />{" "}
+              {bookmarked ? label("Bookmarked", "ਬੁੱਕਮਾਰਕ ਕੀਤਾ") : label("Bookmark", "ਬੁੱਕਮਾਰਕ")}
+            </button>
+            {/* Phase A (a): manual "Mark as completed". Marked state shows
+                "Completed ✓" in green (existing .correct colour); the
+                button's action when marked is to un-mark, so its
+                accessible label names that action. The state is the
+                manual mark only (D1 fix): a mastered-but-not-marked
+                lesson shows "Mark as completed" here while its
+                Assessment pill shows "Lesson mastered". */}
+            <button
+              type="button"
+              className={"button secondary" + (completed ? " correct" : "")}
+              aria-pressed={completed}
+              aria-label={
+                completed
+                  // DRAFT Punjabi — owner to confirm
+                  ? label("Mark as not completed", "ਪੂਰਾ ਹੋਇਆ ਹਟਾਓ")
+                  // DRAFT Punjabi — owner to confirm
+                  : label("Mark as completed", "ਪੂਰਾ ਹੋਇਆ ਦਰਜ ਕਰੋ")
+              }
+              onClick={() => update(toggleCompleted(state, lesson.id))}
+            >
+              {completed ? (
+                <>
+                  <CircleCheck size={18} />{" "}
+                  {/* DRAFT Punjabi — owner to confirm */}
+                  {label("Completed ✓", "ਪੂਰਾ ਹੋਇਆ ✓")}
+                </>
+              ) : (
+                // DRAFT Punjabi — owner to confirm
+                label("Mark as completed", "ਪੂਰਾ ਹੋਇਆ ਦਰਜ ਕਰੋ")
+              )}
+            </button>
+          </div>
         </div>
         <h1 lang={titleLang}>{lesson.title[titleLang]}</h1>
         {state.reading === "both" && (
@@ -371,6 +424,20 @@ function LessonReader({ lesson }: { lesson: Lesson }) {
           </select>
         </label>
       </div>
+      {/* Phase A (b): lesson progress indicator — position within the
+          chapter (module = chapter) plus a thin chapter progress bar. */}
+      <p className="muted">
+        {/* DRAFT Punjabi — owner to confirm */}
+        {label(
+          `Lesson ${positionInModule} of ${moduleLessons.length} in ${chapterTitle}`,
+          `${chapterTitle} ਵਿੱਚ ਪਾਠ ${positionInModule} / ${moduleLessons.length}`,
+        )}
+      </p>
+      <progress
+        value={chapterCount.completed}
+        max={chapterCount.total}
+        aria-label={chapterTitle + " " + label("progress", "ਤਰੱਕੀ")}
+      />
       {/*
         simpleExplanation (present on 23 Python lessons; never rendered in
         the bundle — audit-2 item 7): the opening plain-words explanation,
@@ -535,6 +602,30 @@ function LessonReader({ lesson }: { lesson: Lesson }) {
           </Link>
         )}
       </div>
+      {/* Phase A (c): per-lesson reset, visually secondary. Drafts are left
+          alone (resetLesson handles it); the confirm uses label() text. */}
+      <p>
+        <button
+          type="button"
+          className="text-button"
+          onClick={() => {
+            // DRAFT Punjabi — owner to confirm
+            const confirmed = window.confirm(
+              label(
+                "Reset progress for this lesson? This clears your completed mark and answers for this lesson.",
+                "ਇਸ ਪਾਠ ਦੀ ਤਰੱਕੀ ਮੁੜ ਸੈੱਟ ਕਰੋ? ਇਸ ਨਾਲ ਇਸ ਪਾਠ ਦਾ ਪੂਰਾ ਹੋਇਆ ਦਰਜ ਅਤੇ ਜਵਾਬ ਮਿਟ ਜਾਣਗੇ।",
+              ),
+            );
+            if (confirmed) {
+              skipNextRecordStarted.current = true;
+              update(resetLesson(state, lesson.id));
+            }
+          }}
+        >
+          {/* DRAFT Punjabi — owner to confirm */}
+          {label("Reset progress for this lesson", "ਇਸ ਪਾਠ ਦੀ ਤਰੱਕੀ ਮੁੜ ਸੈੱਟ ਕਰੋ")}
+        </button>
+      </p>
     </article>
   );
 }

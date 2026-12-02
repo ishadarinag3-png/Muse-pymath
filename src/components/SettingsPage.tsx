@@ -12,6 +12,7 @@ function isNonDefault(state: AcademyState): boolean {
     state.last !== "" ||
     state.started.length > 0 ||
     state.bookmarked.length > 0 ||
+    state.completed.length > 0 ||
     state.coding.length > 0 ||
     state.projects.length > 0 ||
     Object.keys(state.answers).length > 0 ||
@@ -25,7 +26,10 @@ function isNonDefault(state: AcademyState): boolean {
  * a file is JSON-parsed, shape-checked and validated through the
  * sanitizeState/dx() sanitizer before it replaces the saved state, with
  * a replace-confirmation dialog when current progress is non-default)
- * and clearing (confirm dialog, then reset()).
+ * and clearing (confirm dialog, then reset()). Phase A: the clear-data
+ * warning names manually completed marks (they are part of progress);
+ * export needs no change — it serialises the whole state, so `completed`
+ * is included automatically once the state carries it.
  */
 export function SettingsPage() {
   const { label, state, update, reset } = useAcademy();
@@ -185,8 +189,9 @@ export function SettingsPage() {
         <h2 id={dialogId}>{label("Clear local data?", "ਸਥਾਨਕ ਡਾਟਾ ਮਿਟਾਉਣਾ ਹੈ?")}</h2>
         <p>
           {label(
-            "This removes your current progress, saved code, bookmarks and preferences from this browser.",
-            "ਇਸ ਨਾਲ ਇਸ Browser ਤੋਂ ਮੌਜੂਦਾ ਤਰੱਕੀ, ਸੰਭਾਲੇ ਕੋਡ, ਬੁੱਕਮਾਰਕ ਅਤੇ ਪਸੰਦਾਂ ਮਿਟ ਜਾਣਗੀਆਂ।",
+            "This removes your current progress, including manually completed marks, saved code, bookmarks and preferences from this browser.",
+            // DRAFT Punjabi — owner to confirm
+            "ਇਸ ਨਾਲ ਇਸ Browser ਤੋਂ ਮੌਜੂਦਾ ਤਰੱਕੀ, ਹੱਥੀਂ ਪੂਰੇ ਕੀਤੇ ਪਾਠਾਂ ਦੇ ਨਿਸ਼ਾਨ ਸਮੇਤ, ਸੰਭਾਲੇ ਕੋਡ, ਬੁੱਕਮਾਰਕ ਅਤੇ ਪਸੰਦਾਂ ਮਿਟ ਜਾਣਗੀਆਂ।",
           )}
         </p>
         <div className="button-row">

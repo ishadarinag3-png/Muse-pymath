@@ -19,6 +19,9 @@
  * - drafts: strings of at most 16,000 chars, only for known lesson or
  *   project ids; an over-long draft is dropped, never truncated
  * - projects: filtered to the two known project ids
+ * - completed (Phase A): filtered to known lesson ids; absent or
+ *   non-array -> [] (lossless migration — existing v1 states have no
+ *   such field and load with completed: [] and all old fields intact)
  * A parse failure (or a non-object payload) yields the defaults.
  * A storage read/write failure marks storage unavailable; the app shows
  * the banner "Browser storage is unavailable. Changes may be lost when
@@ -39,7 +42,7 @@ import {
   type ReactNode,
 } from "react";
 import type { AcademyState, StoredAnswer } from "../data/types";
-import { LESSON_MAP, PROJECTS } from "./catalog";
+import { LESSON_MAP, PROJECTS, lessonsByModule } from "./catalog";
 
 export const STORAGE_KEY = "py-math-academy.v1";
 
@@ -56,6 +59,7 @@ export const DEFAULT_STATE: AcademyState = {
   drafts: {},
   coding: [],
   projects: [],
+  completed: [],
 };
 
 /**
@@ -157,6 +161,7 @@ export function sanitizeState(raw: unknown): AcademyState {
     drafts: sanitizeDrafts(raw.drafts),
     coding: asStringArray(raw.coding).filter((id) => LESSON_MAP.has(id)),
     projects: asStringArray(raw.projects).filter((id) => knownProjectIds.has(id)),
+    completed: asStringArray(raw.completed).filter((id) => LESSON_MAP.has(id)),
   };
 }
 
@@ -183,6 +188,7 @@ export const PROGRESS_KEYS = [
   "projects",
   "answers",
   "drafts",
+  "completed",
 ] as const;
 
 export function looksLikeProgressData(value: unknown): boolean {
@@ -251,6 +257,98 @@ export function masteryCount(state: AcademyState, lessonId: string): number {
 
 export function isMastered(state: AcademyState, lessonId: string): boolean {
   return masteryCount(state, lessonId) === 2;
+}
+
+/**
+ * Phase A status model (plan §3): completion and mastery are separate.
+ * A lesson is "completed" when the learner manually marked it, OR when
+ * it is mastered (a mastered lesson demonstrably counts as finished);
+ * the two are still displayed differently — see lessonStatus.
+ */
+export type LessonStatus = "not-started" | "in-progress" | "completed" | "mastered";
+
+/** True when manually completed OR mastered. */
+export function isLessonCompleted(state: AcademyState, lessonId: string): boolean {
+  return state.completed.includes(lessonId) || isMastered(state, lessonId);
+}
+
+/**
+ * Display status: mastered wins over completed (a mastered lesson
+ * shows the "Mastered" badge, not "Completed"); completed wins over
+ * in-progress; started-but-neither is in-progress.
+ */
+export function lessonStatus(state: AcademyState, lessonId: string): LessonStatus {
+  if (isMastered(state, lessonId)) return "mastered";
+  if (state.completed.includes(lessonId)) return "completed";
+  if (state.started.includes(lessonId)) return "in-progress";
+  return "not-started";
+}
+
+/** Chapter (module) status — derived, never stored (plan §3). */
+export type ChapterStatus = "not-started" | "in-progress" | "completed";
+
+/**
+ * Chapter counts for a module: total lessons; completed = lessons
+ * completed-or-mastered (mastered counts as completed); mastered =
+ * lessons mastered. A chapter is a module (plan §2).
+ */
+export function chapterCounts(
+  state: AcademyState,
+  moduleId: string,
+): { total: number; completed: number; mastered: number } {
+  const lessons = lessonsByModule(moduleId);
+  let completed = 0;
+  let mastered = 0;
+  for (const lesson of lessons) {
+    if (isMastered(state, lesson.id)) {
+      mastered++;
+      completed++;
+    } else if (state.completed.includes(lesson.id)) {
+      completed++;
+    }
+  }
+  return { total: lessons.length, completed, mastered };
+}
+
+/** "completed" when every lesson is completed-or-mastered (and total > 0). */
+export function chapterStatus(state: AcademyState, moduleId: string): ChapterStatus {
+  const { total, completed } = chapterCounts(state, moduleId);
+  if (completed === total && total > 0) return "completed";
+  if (completed > 0) return "in-progress";
+  return "not-started";
+}
+
+/**
+ * Toggle the manual completed mark for a lesson. Returns a partial
+ * patch ({ completed: [...] }) for the provider's update(); the state
+ * itself is not mutated.
+ */
+export function toggleCompleted(
+  state: AcademyState,
+  lessonId: string,
+): Partial<AcademyState> {
+  return {
+    completed: state.completed.includes(lessonId)
+      ? state.completed.filter((id) => id !== lessonId)
+      : [...state.completed, lessonId],
+  };
+}
+
+/**
+ * Per-lesson reset (plan §3/§5): clears the manual completed mark, the
+ * lesson's stored answers and its `started` entry, and clears `last`
+ * when it points at this lesson — so the lesson returns to Not started.
+ * Drafts are LEFT ALONE.
+ */
+export function resetLesson(state: AcademyState, lessonId: string): Partial<AcademyState> {
+  const answers = { ...state.answers };
+  delete answers[lessonId];
+  return {
+    completed: state.completed.filter((id) => id !== lessonId),
+    answers,
+    started: state.started.filter((id) => id !== lessonId),
+    last: state.last === lessonId ? "" : state.last,
+  };
 }
 
 export interface AcademyContextValue {

@@ -3,6 +3,7 @@ import {
   ArrowUpRight,
   BookOpen,
   Calculator,
+  CircleCheck,
   CodeXml,
   Divide,
   FlaskConical,
@@ -13,8 +14,8 @@ import {
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import type { CourseId } from "../data/types";
-import { useAcademy, masteryCount } from "../lib/progress";
-import { LESSONS, courseMeta, lessonUrl, lessonsByCourse } from "../lib/catalog";
+import { chapterStatus, isLessonCompleted, masteryCount, useAcademy } from "../lib/progress";
+import { LESSONS, MODULES, courseMeta, lessonUrl, lessonsByCourse } from "../lib/catalog";
 import { HeroDiagram } from "./HeroDiagram";
 
 /** `Eg` — one course card: icon, lesson count, title, blurb, progress. */
@@ -62,10 +63,17 @@ function CourseCard({ course }: { course: CourseId }) {
   );
 }
 
-/** `yx` — the dashboard: hero, 3 metrics, course cards, 6 lab links. */
+/** `yx` — the dashboard: hero, 6 metrics, course cards, 6 lab links. */
 export function Dashboard() {
   const { label, state } = useAcademy();
-  const completed = LESSONS.filter((lesson) => masteryCount(state, lesson.id) === 2).length;
+  // Phase A: completion and mastery are separate numbers. "Completed" is a
+  // lesson the learner marked completed OR mastered (mastered implies
+  // completed for counting); "Mastered" is assessment 2/2 only.
+  const completed = LESSONS.filter((lesson) => isLessonCompleted(state, lesson.id)).length;
+  const mastered = LESSONS.filter((lesson) => masteryCount(state, lesson.id) === 2).length;
+  const chaptersCompleted = MODULES.filter(
+    (module) => chapterStatus(state, module.id) === "completed",
+  ).length;
   const attempts = Object.values(state.answers)
     .flatMap(Object.values)
     .reduce((sum, answer) => sum + (answer?.attempts ?? 0), 0);
@@ -185,6 +193,18 @@ export function Dashboard() {
         </div>
         <div className="metric">
           <span className="tile-icon green">
+            <CircleCheck size={19} />
+          </span>
+          <div>
+            <span>{label("Lessons mastered", "ਪਕੜ ਵਾਲੇ ਪਾਠ")}</span>
+            <strong>
+              {mastered}
+              <small> / {LESSONS.length}</small>
+            </strong>
+          </div>
+        </div>
+        <div className="metric">
+          <span className="tile-icon green">
             <Target size={20} />
           </span>
           <div>
@@ -199,6 +219,29 @@ export function Dashboard() {
           <div>
             <span>{label("Overall progress", "ਕੁੱਲ ਤਰੱਕੀ")}</span>
             <strong>{Math.round((completed / LESSONS.length) * 100)}%</strong>
+          </div>
+        </div>
+        <div className="metric">
+          <span className="tile-icon purple">
+            <Grid2x2 size={19} />
+          </span>
+          <div>
+            {/* DRAFT Punjabi — owner to confirm */}
+            <span>{label("Chapters completed", "ਪੂਰੇ ਅਧਿਆਇ")}</span>
+            <strong>
+              {chaptersCompleted}
+              <small> / {MODULES.length}</small>
+            </strong>
+          </div>
+        </div>
+        <div className="metric">
+          <span className="tile-icon purple">
+            <BookOpen size={19} />
+          </span>
+          <div>
+            {/* DRAFT Punjabi — owner to confirm */}
+            <span>{label("Chapters remaining", "ਬਾਕੀ ਅਧਿਆਇ")}</span>
+            <strong>{MODULES.length - chaptersCompleted}</strong>
           </div>
         </div>
       </section>

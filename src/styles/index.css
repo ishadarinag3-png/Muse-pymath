@@ -4,3 +4,13 @@
 .lesson-visual svg{max-width:100%;height:auto;display:block;margin:0 auto}
 .lesson-visual{background:#fff;border-radius:8px}
 .diagram-panel .lesson-visual{margin:2px 0}
+
+/* Phase A (Worker C): chapter rows + per-lesson reset on the Progress page.
+   .progress-row is reused for chapter rows; .has-reset adds the fifth
+   column for the Reset button. .button.small is the compact per-row
+   button; .chapter-status lines the green checkmark up with the word. */
+.progress-row.has-reset{grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr) auto auto}
+.button.small{min-height:30px;padding:5px 9px;font-size:12px}
+.chapter-status{display:inline-flex;align-items:center;gap:5px}
+.chapter-status svg{color:var(--green-text)}
+@media(max-width:580px){.progress-row.has-reset{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) auto auto}.progress-row.has-reset progress{display:none}}

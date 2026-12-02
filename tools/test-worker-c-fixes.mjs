@@ -135,6 +135,7 @@ check(
     drafts: { [LESSON]: "print(1)" },
     coding: [LESSON],
     projects: ["quiz-oop-project"],
+    completed: [LESSON],
   }),
   {
     ui: "pa",
@@ -147,6 +148,7 @@ check(
     drafts: { [LESSON]: "print(1)" },
     coding: [LESSON],
     projects: ["quiz-oop-project"],
+    completed: [LESSON],
   },
 );
 
