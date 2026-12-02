@@ -1,0 +1,251 @@
+/**
+ * Learner progress state — the single localStorage key
+ * "py-math-academy.v1", with the bundle's exact loader/sanitizer behaviour
+ * (`dx()` in the v12 bundle) and save-on-change.
+ *
+ * Existing learners' data MUST survive: the key, the schema and the
+ * sanitizer rules below are the shipped ones, unchanged.
+ *
+ * Sanitizer rules (faithful to the bundle):
+ * - ui: "pa" or "en" (anything else -> "en")
+ * - reading: "en" or "both" (anything else -> "both")
+ * - theme: "dark" or "light" (anything else -> "light")
+ * - last: kept only if it is a known lesson id, else ""
+ * - started / bookmarked / coding: filtered to known lesson ids
+ * - answers: kept only for question indices 0–3, each
+ *   { correct: boolean, attempts: safe integer >= 1 }; an invalid entry
+ *   is dropped, never coerced, and a lesson whose entries are all
+ *   invalid is still kept as `answers[id] = {}`
+ * - drafts: strings of at most 16,000 chars, only for known lesson or
+ *   project ids; an over-long draft is dropped, never truncated
+ * - projects: filtered to the two known project ids
+ * A parse failure (or a non-object payload) yields the defaults.
+ * A storage read/write failure marks storage unavailable; the app shows
+ * the banner "Browser storage is unavailable. Changes may be lost when
+ * you leave." (see Layout).
+ */
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
+import type { AcademyState, StoredAnswer } from "../data/types";
+import { LESSON_MAP, PROJECTS } from "./catalog";
+
+export const STORAGE_KEY = "py-math-academy.v1";
+
+export const DRAFT_LIMIT = 16_000;
+
+export const DEFAULT_STATE: AcademyState = {
+  ui: "en",
+  reading: "both",
+  theme: "light",
+  last: "",
+  started: [],
+  bookmarked: [],
+  answers: {},
+  drafts: {},
+  coding: [],
+  projects: [],
+};
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function asStringArray(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item) => typeof item === "string") : [];
+}
+
+/**
+ * Bundle-exact (`dx()`) answer sanitizer: an entry is KEPT only when its
+ * question index is exactly "0"–"3", `correct` is a boolean and
+ * `attempts` is a safe integer >= 1. Anything else is DROPPED, never
+ * coerced. A lesson whose every entry is invalid is still kept as an
+ * empty object (`answers[id] = {}`), exactly as `dx()` does (`d[f]={}`
+ * is created before the entry loop).
+ */
+function sanitizeAnswers(value: unknown): AcademyState["answers"] {
+  const answers: AcademyState["answers"] = {};
+  if (typeof value !== "object" || value === null) return answers;
+  for (const [lessonId, raw] of Object.entries(value)) {
+    if (!LESSON_MAP.has(lessonId) || raw === null || typeof raw !== "object") continue;
+    const perLesson: Record<string, StoredAnswer> = {};
+    for (const [index, entry] of Object.entries(raw)) {
+      if (
+        !/^[0-3]$/.test(index) ||
+        typeof entry !== "object" ||
+        entry === null ||
+        typeof (entry as Record<string, unknown>).correct !== "boolean" ||
+        !Number.isSafeInteger((entry as Record<string, unknown>).attempts) ||
+        ((entry as Record<string, unknown>).attempts as number) < 1
+      ) {
+        continue;
+      }
+      const e = entry as unknown as StoredAnswer;
+      perLesson[index] = { correct: e.correct, attempts: e.attempts };
+    }
+    answers[lessonId] = perLesson;
+  }
+  return answers;
+}
+
+/**
+ * Bundle-exact (`dx()`) draft sanitizer: a draft longer than 16,000 chars
+ * is DROPPED, never truncated (`p.length<=16e3` is a keep-condition in
+ * `dx()`).
+ */
+function sanitizeDrafts(value: unknown): Record<string, string> {
+  const drafts: Record<string, string> = {};
+  if (!isPlainObject(value)) return drafts;
+  const knownIds = new Set<string>([
+    ...LESSON_MAP.keys(),
+    ...PROJECTS.map((project) => project.id),
+  ]);
+  for (const [id, text] of Object.entries(value)) {
+    if (!knownIds.has(id) || typeof text !== "string") continue;
+    if (text.length > DRAFT_LIMIT) continue;
+    drafts[id] = text;
+  }
+  return drafts;
+}
+
+/** Parse + sanitize a raw stored payload. Exported for testing. */
+export function sanitizeState(raw: unknown): AcademyState {
+  if (!isPlainObject(raw)) return { ...DEFAULT_STATE };
+  const knownProjectIds = new Set(PROJECTS.map((project) => project.id));
+  return {
+    ui: raw.ui === "pa" ? "pa" : "en",
+    reading: raw.reading === "en" ? "en" : "both",
+    theme: raw.theme === "dark" ? "dark" : "light",
+    last:
+      typeof raw.last === "string" && LESSON_MAP.has(raw.last) ? raw.last : "",
+    started: asStringArray(raw.started).filter((id) => LESSON_MAP.has(id)),
+    bookmarked: asStringArray(raw.bookmarked).filter((id) => LESSON_MAP.has(id)),
+    answers: sanitizeAnswers(raw.answers),
+    drafts: sanitizeDrafts(raw.drafts),
+    coding: asStringArray(raw.coding).filter((id) => LESSON_MAP.has(id)),
+    projects: asStringArray(raw.projects).filter((id) => knownProjectIds.has(id)),
+  };
+}
+
+export interface LoadedState {
+  state: AcademyState;
+  storageAvailable: boolean;
+}
+
+/**
+ * P1-4 import guard: a parsed JSON value only counts as progress data
+ * when it is a non-null object containing at least one recognised
+ * top-level key. Without this, a valid-JSON-but-wrong file such as
+ * `{"foo":1}` would silently "import" as the defaults via sanitizeState
+ * and wipe the learner's progress while reporting success.
+ */
+export const PROGRESS_KEYS = [
+  "ui",
+  "reading",
+  "theme",
+  "last",
+  "started",
+  "bookmarked",
+  "coding",
+  "projects",
+  "answers",
+  "drafts",
+] as const;
+
+export function looksLikeProgressData(value: unknown): boolean {
+  if (!isPlainObject(value)) return false;
+  return PROGRESS_KEYS.some((key) => key in value);
+}
+
+/** Read the stored state (or defaults) and whether storage is usable. */
+export function loadStoredState(): LoadedState {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw === null) return { state: { ...DEFAULT_STATE }, storageAvailable: true };
+    return { state: sanitizeState(JSON.parse(raw)), storageAvailable: true };
+  } catch {
+    return { state: { ...DEFAULT_STATE }, storageAvailable: false };
+  }
+}
+
+/**
+ * Mastery: a lesson counts as mastered when its two assessment answers
+ * (question indices 2 and 3) are both correct. Faithful to the bundle:
+ * a lesson with fewer than 4 questions can never be "mastered", because
+ * index 3 has no stored answer.
+ */
+export function masteryCount(state: AcademyState, lessonId: string): number {
+  const answers = state.answers[lessonId];
+  if (!answers) return 0;
+  return (answers[2]?.correct ? 1 : 0) + (answers[3]?.correct ? 1 : 0);
+}
+
+export function isMastered(state: AcademyState, lessonId: string): boolean {
+  return masteryCount(state, lessonId) === 2;
+}
+
+export interface AcademyContextValue {
+  state: AcademyState;
+  /** Merge a partial update into the state (saved on change). */
+  update: (patch: Partial<AcademyState>) => void;
+  storageAvailable: boolean;
+  /** Bilingual label: returns the English text when ui is "en", else Punjabi. */
+  label: (en: string, pa: string) => string;
+  reset: () => void;
+}
+
+const AcademyContext = createContext<AcademyContextValue | null>(null);
+
+export function AcademyProvider({ children }: { children: ReactNode }) {
+  const [loaded] = useState<LoadedState>(loadStoredState);
+  const [state, setState] = useState<AcademyState>(loaded.state);
+  const [storageAvailable, setStorageAvailable] = useState(loaded.storageAvailable);
+
+  // Save on change (skips the very first render only if unchanged — the
+  // bundle saves on every state change including mount; writing the same
+  // payload back is harmless).
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch {
+      setStorageAvailable(false);
+    }
+  }, [state]);
+
+  // Keep <html lang> and the theme in sync with state.
+  useEffect(() => {
+    document.documentElement.lang = state.ui === "pa" ? "pa" : "en";
+    document.documentElement.dataset.theme = state.theme;
+  }, [state.ui, state.theme]);
+
+  const update = useCallback((patch: Partial<AcademyState>) => {
+    setState((prev) => ({ ...prev, ...patch }));
+  }, []);
+  const reset = useCallback(() => setState({ ...DEFAULT_STATE }), []);
+
+  const value = useMemo<AcademyContextValue>(
+    () => ({
+      state,
+      update,
+      storageAvailable,
+      label: (en, pa) => (state.ui === "en" ? en : pa),
+      reset,
+    }),
+    [state, storageAvailable, update, reset],
+  );
+
+  return <AcademyContext.Provider value={value}>{children}</AcademyContext.Provider>;
+}
+
+/** The `useAcademy` hook; throws "Academy provider missing" outside the provider. */
+export function useAcademy(): AcademyContextValue {
+  const value = useContext(AcademyContext);
+  if (!value) throw new Error("Academy provider missing");
+  return value;
+}

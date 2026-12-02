@@ -1,0 +1,525 @@
+/**
+ * Lesson page (`U` + `LessonRoute` in the bundle's Lesson chunk):
+ * breadcrumbs, header with bookmark toggle, all lesson sections, the
+ * Practice/Assessment block, and the Previous/Next footer.
+ *
+ * Faithful behaviours reproduced here:
+ * - Breadcrumbs link ML lessons to /python (the bundle's ternary is
+ *   course === "math" ? "/mathematics" : "/python") — a known defect,
+ *   kept as shipped.
+ * - The "Build the CSV expense report" button on `python-csv` links to
+ *   /projects (verified from the raw import/export mapping: the button's
+ *   `F` is the index chunk's `p` = `cx` = "/projects"; the P1-3 plan's
+ *   claim that it is the lab URL is contradicted by the raw code).
+ * - P1-3 fix: the four OOP lessons below show a "Build the interactive
+ *   quiz" button linking to the LAB deep link
+ *   `/python-lab?project=quiz-oop-project` (the plan's intended
+ *   behaviour). This deliberately differs from the CSV button, which
+ *   keeps linking to /projects as shipped — changing that would be a
+ *   behaviour change needing owner approval (see OWNER-TO-CONFIRM).
+ * - Mounting a lesson records it as `last` + `started`.
+ * - A `#practice` hash scrolls the Practice section into view and focuses it.
+ */
+import { useEffect, useId, useState } from "react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Bookmark,
+  ChevronRight,
+  CircleCheck,
+  Clock3,
+  ExternalLink,
+  FlaskConical,
+  Lightbulb,
+  Play,
+} from "lucide-react";
+import { Link, useLocation, useParams } from "react-router-dom";
+import type { Diagram as DiagramData, Lesson, Question } from "../data/types";
+import { useAcademy, masteryCount } from "../lib/progress";
+import { LESSONS, LESSON_MAP, PROJECTS_PATH, QUIZ_LAB_URL, lessonUrl } from "../lib/catalog";
+import { checkAnswer } from "../lib/math";
+import { BilingualText } from "./BilingualText";
+import { Diagram } from "./math/Diagram";
+import { Equation } from "./math/Equation";
+import { WorkedSteps } from "./math/WorkedSteps";
+import { NotFound } from "./NotFound";
+
+/**
+ * OOP lessons that show the quiz-project CTA (P1-3 fix, plan's four-id
+ * list; owner to confirm — the two lessons that already mention the
+ * project in prose are python-classes-objects and python-oop-example).
+ * Punjabi CTA string is a draft for owner confirmation.
+ */
+const OOP_CTA_LESSONS = [
+  "python-classes-objects",
+  "python-inheritance",
+  "python-inheritance-2",
+  "python-oop-example",
+];
+
+/**
+ * P1-5: maths lessons whose diagrams are `kind:"flow"` (so they get no lab
+ * link today) but whose topic is a graphable function of `x` — exactly what
+ * the Graph Lab plots. Owner to confirm the list. `trig-graphs-identities`
+ * was added by the implementer's pre-patch scan (same trig-graphs topic as
+ * `trig-graphs-identities-2`); lessons that already link to a more specific
+ * tool keep that link (linear-graph, quadratics, inverse-functions, powers,
+ * polynomials, polynomial-products, systems).
+ */
+const GRAPHING_LESSONS = new Set([
+  "trig-graphs-identities",
+  "trig-graphs-identities-2",
+  "trig-ratios",
+  "trig-sine-cosine-rules",
+  "second-derivatives-turning-points",
+  "quadratic-formula-discriminant",
+  "polynomial-basics",
+]);
+
+/** `K` — diagram kind to MathLab `?operation=` value ("" = no lab link). */
+function mathLabOperation(diagram: DiagramData, lessonId?: string): string {
+  if (lessonId && GRAPHING_LESSONS.has(lessonId)) return "graphing";
+  switch (diagram.kind) {
+    case "fraction-operation":
+      return "fraction-calculate&operator=" + diagram.operator;
+    case "decimal-addition":
+      return "decimal";
+    case "decimal-product":
+      return "decimal&operator=multiply";
+    case "decimal-quotient":
+      return "decimal&operator=divide";
+    case "rate":
+      return "rates&operator=" + diagram.mode;
+    case "signed":
+      return "signed";
+    case "power":
+      return "powers&operator=power";
+    case "root":
+      return "powers&operator=root";
+    case "balance":
+      return "equation";
+    case "inequality":
+      return "inequality";
+    case "linear-graph":
+      return "linear-graph";
+    case "system":
+      return "systems";
+    case "polynomial":
+      return "polynomials";
+    case "binomial-product":
+      return "polynomial-products&operator=" + diagram.mode;
+    case "quadratic":
+      return diagram.method === "square" ? "quadratics&operator=square" : "quadratics";
+    case "inverse-function":
+      return "inverse-functions&operator=" + diagram.mode;
+    case "add":
+    case "subtract":
+    case "fraction":
+    case "percentage":
+    case "ratio":
+      return diagram.kind;
+    default:
+      return "";
+  }
+}
+
+/** `E` — one free-text exercise with sticky correctness and attempts. */
+function Exercise({
+  item,
+  lessonId,
+  index,
+}: {
+  item: Question;
+  lessonId: string;
+  index: number;
+}) {
+  const promptId = useId();
+  const { state, label, update } = useAcademy();
+  const [answer, setAnswer] = useState("");
+  const [result, setResult] = useState<boolean | null>(null);
+  const stored = state.answers[lessonId]?.[index];
+  return (
+    <form
+      className="exercise"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!answer.trim()) return;
+        const correct = checkAnswer(answer, item.answer, item.answerKind === "output");
+        setResult(correct);
+        const previous = state.answers[lessonId]?.[index];
+        update({
+          answers: {
+            ...state.answers,
+            [lessonId]: {
+              ...state.answers[lessonId],
+              [index]: {
+                correct: correct || previous?.correct === true,
+                attempts: (previous?.attempts ?? 0) + 1,
+              },
+            },
+          },
+        });
+      }}
+    >
+      <div id={promptId}>
+        <BilingualText text={item.prompt} />
+      </div>
+      <div className="answer-row">
+        <input
+          aria-labelledby={promptId}
+          value={answer}
+          onChange={(event) => setAnswer(event.target.value)}
+          required
+          maxLength={100}
+          autoComplete="off"
+          placeholder={label("Your answer", "ਤੁਹਾਡਾ ਜਵਾਬ")}
+        />
+        <button className="button primary" type="submit">
+          {label("Check answer", "ਜਵਾਬ ਜਾਂਚੋ")}
+        </button>
+      </div>
+      <div aria-live="polite">
+        {result === true && (
+          <div className="feedback correct">
+            <strong>{label("Correct", "ਸਹੀ")}</strong>
+            <BilingualText text={item.solution} />
+          </div>
+        )}
+        {result === false && (
+          <div className="feedback retry">
+            <strong>{label("Try again", "ਫਿਰ ਕੋਸ਼ਿਸ਼ ਕਰੋ")}</strong>
+            <BilingualText text={item.hint} />
+          </div>
+        )}
+        {result === null && stored?.correct && (
+          <p className="correct">
+            {label("Previously answered correctly.", "ਪਹਿਲਾਂ ਸਹੀ ਜਵਾਬ ਦਿੱਤਾ ਗਿਆ।")}
+          </p>
+        )}
+      </div>
+      <div className="exercise-help">
+        <details>
+          <summary>
+            <Lightbulb size={14} />
+            {label("Hint", "ਇਸ਼ਾਰਾ")}
+          </summary>
+          <BilingualText text={item.hint} />
+        </details>
+        <details>
+          <summary>{label("Worked solution", "ਪੂਰਾ ਹੱਲ")}</summary>
+          <BilingualText text={item.solution} />
+        </details>
+      </div>
+    </form>
+  );
+}
+
+/** `$` — Practice (first 2 questions) and Assessment (the rest). */
+function PracticeAssessment({ lesson }: { lesson: Lesson }) {
+  const { state, label } = useAcademy();
+  const score = masteryCount(state, lesson.id);
+  const headingId = useId();
+  return (
+    <>
+      <section className="panel lesson-section" id="practice" tabIndex={-1}>
+        <h2>{label("Practice", "ਅਭਿਆਸ")}</h2>
+        {lesson.questions.slice(0, 2).map((question, i) => (
+          <div key={question.kind}>
+            <h3>
+              {i === 0
+                ? label("Guided exercise", "ਮਾਰਗਦਰਸ਼ਿਤ ਅਭਿਆਸ")
+                : label("Independent practice", "ਸੁਤੰਤਰ ਅਭਿਆਸ")}
+            </h3>
+            <Exercise item={question} lessonId={lesson.id} index={i} />
+          </div>
+        ))}
+      </section>
+      <section className="panel lesson-section" aria-labelledby={headingId}>
+        <div className="split wrap">
+          <h2 id={headingId}>{label("Assessment", "ਮੁਲਾਂਕਣ")}</h2>
+          <span className={"pill " + (score === 2 ? "green" : "purple")} aria-live="polite">
+            {score === 2 ? (
+              <>
+                <CircleCheck size={15} />
+                {label("Lesson mastered", "ਪਾਠ ਉੱਤੇ ਪਕੜ")}
+              </>
+            ) : (
+              label(
+                `${score} of 2 assessment items correct`,
+                `2 ਵਿੱਚੋਂ ${score} ਜਵਾਬ ਸਹੀ`,
+              )
+            )}
+          </span>
+        </div>
+        <p className="muted">
+          {label(
+            "Answer both questions correctly to mark this lesson mastered.",
+            "ਪਾਠ ਉੱਤੇ ਪਕੜ ਦਰਜ ਕਰਨ ਲਈ ਦੋਹਾਂ ਸਵਾਲਾਂ ਦੇ ਸਹੀ ਜਵਾਬ ਦਿਓ।",
+          )}
+        </p>
+        {lesson.questions.slice(2).map((question, i) => (
+          <Exercise key={i} item={question} lessonId={lesson.id} index={i + 2} />
+        ))}
+      </section>
+    </>
+  );
+}
+
+/** `U` — the lesson reader. */
+function LessonReader({ lesson }: { lesson: Lesson }) {
+  const { label, state, update } = useAcademy();
+  const { hash } = useLocation();
+  const bookmarked = state.bookmarked.includes(lesson.id);
+  const position = LESSONS.indexOf(lesson);
+  const previous = LESSONS[position - 1];
+  const next = LESSONS[position + 1];
+  // Title language: English when the lesson language is "English only",
+  // otherwise the UI language.
+  const titleLang = state.reading === "en" ? "en" : state.ui;
+  const labOperation = mathLabOperation(lesson.diagram, lesson.id);
+  const references = [lesson.reference, ...(lesson.furtherReading ?? [])];
+
+  useEffect(() => {
+    if (state.last === lesson.id && state.started.includes(lesson.id)) return;
+    update({
+      last: lesson.id,
+      started: state.started.includes(lesson.id)
+        ? state.started
+        : [...state.started, lesson.id],
+    });
+  }, [lesson.id, state.last, state.started, update]);
+
+  useEffect(() => {
+    if (hash !== "#practice") return;
+    const frame = requestAnimationFrame(() => {
+      const el = document.getElementById("practice");
+      el?.scrollIntoView();
+      el?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [hash]);
+
+  return (
+    <article className="reader">
+      <nav className="breadcrumbs" aria-label={label("Breadcrumb", "ਮਾਰਗ")}>
+        <Link to="/">{label("Dashboard", "ਡੈਸ਼ਬੋਰਡ")}</Link>
+        <ChevronRight size={15} />
+        <Link to={lesson.course === "math" ? "/mathematics" : "/python"}>
+          {lesson.course === "math" ? label("Mathematics", "ਗਣਿਤ") : "Python"}
+        </Link>
+        <ChevronRight size={15} />
+        <span aria-current="page" lang={titleLang}>
+          {lesson.title[titleLang]}
+        </span>
+      </nav>
+      <div className="reader-header">
+        <div className="split wrap">
+          <div className="eyebrow">
+            {lesson.difficulty === "intermediate"
+              ? label("INTERMEDIATE LESSON", "ਮੱਧ-ਪੱਧਰੀ ਪਾਠ")
+              : label("BEGINNER LESSON", "ਸ਼ੁਰੂਆਤੀ ਪਾਠ")}{" "}
+            <span>·</span>{" "}
+            <Clock3 size={15} /> {lesson.minutes} {label("min", "ਮਿੰਟ")}
+          </div>
+          <button
+            type="button"
+            className={"button secondary bookmark-button" + (bookmarked ? " selected" : "")}
+            aria-pressed={bookmarked}
+            aria-label={
+              bookmarked
+                ? label("Remove bookmark", "ਬੁੱਕਮਾਰਕ ਹਟਾਓ")
+                : label("Bookmark lesson", "ਪਾਠ ਬੁੱਕਮਾਰਕ ਕਰੋ")
+            }
+            onClick={() =>
+              update({
+                bookmarked: bookmarked
+                  ? state.bookmarked.filter((id) => id !== lesson.id)
+                  : [...state.bookmarked, lesson.id],
+              })
+            }
+          >
+            <Bookmark size={18} fill={bookmarked ? "currentColor" : "none"} />{" "}
+            {bookmarked ? label("Bookmarked", "ਬੁੱਕਮਾਰਕ ਕੀਤਾ") : label("Bookmark", "ਬੁੱਕਮਾਰਕ")}
+          </button>
+        </div>
+        <h1 lang={titleLang}>{lesson.title[titleLang]}</h1>
+        {state.reading === "both" && (
+          <p className="alternate-title" lang={titleLang === "en" ? "pa" : "en"}>
+            {lesson.title[titleLang === "en" ? "pa" : "en"]}
+          </p>
+        )}
+        <label className="field inline-field">
+          {label("Lesson language", "ਪਾਠ ਦੀ ਭਾਸ਼ਾ")}
+          <select
+            value={state.reading}
+            onChange={(event) => {
+              const reading = event.target.value === "en" ? "en" : "both";
+              update({ reading });
+            }}
+          >
+            <option value="both">{label("Punjabi + English", "ਪੰਜਾਬੀ + English")}</option>
+            <option value="en">{label("English only", "ਸਿਰਫ਼ English")}</option>
+          </select>
+        </label>
+      </div>
+      <section className="panel lesson-section">
+        <h2>{label("What you’ll learn", "ਤੁਸੀਂ ਕੀ ਸਿੱਖੋਗੇ")}</h2>
+        <ul className="objectives">
+          {lesson.objectives.map((objective) => (
+            <li key={objective.en}>
+              <BilingualText text={objective} />
+            </li>
+          ))}
+        </ul>
+        <h3>{label("Prerequisites", "ਪਹਿਲਾਂ ਕੀ ਸਿੱਖਣਾ ਹੈ")}</h3>
+        {lesson.requires.length ? (
+          <ul className="prerequisites">
+            {lesson.requires.map((id) => (
+              <li key={id}>
+                <Link to={lessonUrl(id)} lang={titleLang}>
+                  {LESSON_MAP.get(id)?.title[titleLang]}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="muted">
+            {label(
+              "Start here. No prior knowledge is required.",
+              "ਇੱਥੋਂ ਸ਼ੁਰੂ ਕਰੋ। ਪਹਿਲਾਂ ਕੁਝ ਜਾਣਨ ਦੀ ਲੋੜ ਨਹੀਂ।",
+            )}
+          </p>
+        )}
+      </section>
+      <section className="panel lesson-section">
+        <h2>{label("Understand the idea", "ਵਿਚਾਰ ਸਮਝੋ")}</h2>
+        <BilingualText text={lesson.intro} />
+        <h3>{label("In everyday life", "ਰੋਜ਼ਾਨਾ ਜ਼ਿੰਦਗੀ ਵਿੱਚ")}</h3>
+        <BilingualText text={lesson.analogy} />
+        <figure className="diagram-panel">
+          <Diagram diagram={lesson.diagram} />
+          {lesson.equation && <Equation value={lesson.equation} />}
+          {labOperation && (
+            <figcaption>
+              <Link className="text-link" to={"/math-lab?operation=" + labOperation}>
+                <FlaskConical size={16} />
+                {label("Try it in the math lab", "ਗਣਿਤ ਲੈਬ ਵਿੱਚ ਅਜ਼ਮਾਓ")}
+              </Link>
+            </figcaption>
+          )}
+        </figure>
+        {lesson.visual && (
+          <figure className="diagram-panel">
+            <Diagram diagram={{ kind: "svg", svg: lesson.visual }} />
+          </figure>
+        )}
+        <h3>{label("How it works", "ਇਹ ਕਿਵੇਂ ਕੰਮ ਕਰਦਾ ਹੈ")}</h3>
+        <BilingualText text={lesson.theory} />
+        <h3>{label("Symbols and terminology", "ਚਿੰਨ੍ਹ ਅਤੇ ਸ਼ਬਦਾਵਲੀ")}</h3>
+        <dl className="terms">
+          {lesson.terms.map((term) => (
+            <div key={term.term}>
+              <dt>
+                <code lang="en">{term.term}</code>
+              </dt>
+              <dd>
+                <BilingualText text={term.meaning} />
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+      <section className="panel lesson-section">
+        <h2>{label("Worked example", "ਕਦਮਾਂ ਵਾਲੀ ਉਦਾਹਰਨ")}</h2>
+        <WorkedSteps steps={lesson.steps} />
+      </section>
+      <section className="panel lesson-section">
+        <div className="split wrap">
+          <h2>{label("Try the idea in Python", "ਵਿਚਾਰ ਨੂੰ Python ਵਿੱਚ ਅਜ਼ਮਾਓ")}</h2>
+          <Link className="button primary" to={"/python-lab?lesson=" + lesson.id}>
+            <Play size={15} />
+            {label("Open in coding lab", "ਕੋਡਿੰਗ ਲੈਬ ਵਿੱਚ ਖੋਲ੍ਹੋ")}
+          </Link>
+        </div>
+        <pre className="code-block" lang="en">
+          <code>{lesson.code}</code>
+        </pre>
+        <h3>{label("Expected output", "ਉਮੀਦ ਕੀਤਾ Output")}</h3>
+        <pre className="expected-output" lang="en">
+          {lesson.output}
+        </pre>
+        <ol className="code-notes">
+          {lesson.codeNotes.map((note) => (
+            <li key={note.en}>
+              <BilingualText text={note} />
+            </li>
+          ))}
+        </ol>
+        <h3>{label("Common mistake", "ਆਮ ਗਲਤੀ")}</h3>
+        <BilingualText text={lesson.mistake} />
+      </section>
+      <PracticeAssessment lesson={lesson} />
+      <section className="panel lesson-section">
+        <h2>{label("Connection to AI", "AI ਨਾਲ ਸੰਬੰਧ")}</h2>
+        <BilingualText text={lesson.connection} />
+        <h3>{label("Revision summary", "ਦੁਹਰਾਈ ਦਾ ਸਾਰ")}</h3>
+        <BilingualText text={lesson.summary} />
+        <h3>{label("References", "ਹਵਾਲੇ")}</h3>
+        <ul className="lesson-references">
+          {references.map((reference) => (
+            <li key={reference.url}>
+              <a
+                className="text-link"
+                href={reference.url}
+                target="_blank"
+                rel="noreferrer"
+                lang="en"
+              >
+                {reference.title}
+                <ExternalLink size={15} />
+              </a>
+            </li>
+          ))}
+        </ul>
+      </section>
+      <div className="split wrap reader-footer">
+        {previous ? (
+          <Link className="button secondary" to={lessonUrl(previous.id)}>
+            <ArrowLeft size={16} />
+            {label("Previous lesson", "ਪਿਛਲਾ ਪਾਠ")}
+          </Link>
+        ) : (
+          <Link to="/roadmap" className="button secondary">
+            <ArrowLeft size={16} />
+            {label("Learning roadmap", "ਸਿੱਖਣ ਦਾ ਨਕਸ਼ਾ")}
+          </Link>
+        )}
+        {next && (
+          <Link className="button primary" to={lessonUrl(next.id)}>
+            {label("Next lesson", "ਅਗਲਾ ਪਾਠ")}
+            <ArrowRight size={16} />
+          </Link>
+        )}
+        {lesson.id === "python-csv" && (
+          <Link className="button secondary" to={PROJECTS_PATH}>
+            {label("Build the CSV expense report", "CSV ਖ਼ਰਚਾ ਰਿਪੋਰਟ ਬਣਾਓ")}
+            <ArrowRight size={16} />
+          </Link>
+        )}
+        {OOP_CTA_LESSONS.includes(lesson.id) && (
+          <Link className="button secondary" to={QUIZ_LAB_URL}>
+            {label("Build the interactive quiz", "Interactive Quiz ਬਣਾਓ")}
+            <ArrowRight size={16} />
+          </Link>
+        )}
+      </div>
+    </article>
+  );
+}
+
+/** `X` — lesson route: slug lookup, NotFound on an unknown id. */
+export function LessonRoute() {
+  const { id } = useParams();
+  const lesson = LESSON_MAP.get(id ?? "");
+  return lesson ? <LessonReader key={lesson.id} lesson={lesson} /> : <NotFound />;
+}
