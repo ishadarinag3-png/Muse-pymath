@@ -104,12 +104,20 @@ scratch-clone commit check).
 
 ## 6. Pushes
 
-*(Filled in by the coordinator after the pushes run.)*
-
-- Phase 3 (source → `source-reconstruction`): commit `…` (… files, … bytes)
-- Phase 4a (main, main bundle): commit `…`
-- Phase 4b (main, remaining assets + pages): commit `…`
-- Live site after deployment: main head `…`
+- Phase 3 (source → `source-reconstruction`): commit
+  `71a6b1a7e9ac1be0cf1d679835014a95cdc12e8b` (97 files, 4,362,854 bytes, all UTF-8).
+  Sync record: 4 entries.
+- Phase 4a (main, main bundle `assets/index-Ck_zeWMg.js` alone): commit
+  `68079c205d5171651ac689dcdba7e76ee42bdf22` (1 file, 2,970,927 bytes).
+- Phase 4b (main, remaining 21 text files incl. `index.html` + `404.html`): commit
+  `a163113661f995c3c46e6fcd09718086be244ecf` (21 files, 3,166,946 bytes).
+  Sync record: 14 entries. Main head verified via connector: `a1631136`.
+- The single 6.14 MB push was split in two as planned (HTTP 413); assets first,
+  HTML last, so the live site never served a page pointing at missing assets.
+- No push approval timed out; no service restart interrupted a push call.
+- Still pending (separate upload route, unchanged): the three logo PNGs + codicon
+  ttf cannot ride the snapshot push (UTF-8 text only) — icon links still 404 on
+  main until those files land another way.
 
 ## 7. Live-verification checklist (for the main agent, after deployment)
 

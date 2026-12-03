@@ -1,0 +1,55 @@
+Building /home/hatch/workspace/goals/pymath-academy-clean-source-rebuild/files/pymath-source with PYMATH_BASE=/ ...
+Build OK.
+Built CSS: MonacoEditor-CVIr70ey.css, WorkedSteps-DuyGZDWk.css, index-BDXvuXof.css (235901 chars)
+(node:18386) ExperimentalWarning: VM Modules is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+PASS: GraphLab [x^2] renders an SVG in the diagram panel
+PASS: GraphLab [x^2] curve path has a non-empty numeric d (247 M/L segments)
+FAIL: GraphLab [x^2] axis lines present (.graph-axes line >= 2) — found 0
+FAIL: GraphLab [x^2] grid lines present (.graph-grid-lines line >= 4) — found 0
+FAIL: GraphLab [x^2] every SVG class has a rule in built CSS — used=[graph-axis, graph-label, graph-line, graph-svg] missing=[graph-axis, graph-label, graph-line, graph-svg]
+FAIL: GraphLab [x^2] y tick labels stepped (1..8) — y-ticks=0
+FAIL: GraphLab [x^2] x tick labels stepped (1..12) — x-ticks=0
+FAIL: GraphLab [x^2] point dots present (5 circles.graph-selected) — found 0
+PASS: GraphLab [x^2] values table still renders 5 rows
+PASS: GraphLab preset button "2*x+1" is present
+PASS: GraphLab [2*x+1] renders an SVG in the diagram panel
+PASS: GraphLab [2*x+1] curve path has a non-empty numeric d (321 M/L segments)
+FAIL: GraphLab [2*x+1] axis lines present (.graph-axes line >= 2) — found 0
+FAIL: GraphLab [2*x+1] grid lines present (.graph-grid-lines line >= 4) — found 0
+FAIL: GraphLab [2*x+1] every SVG class has a rule in built CSS — used=[graph-axis, graph-label, graph-line, graph-svg] missing=[graph-axis, graph-label, graph-line, graph-svg]
+FAIL: GraphLab [2*x+1] y tick labels stepped (1..8) — y-ticks=0
+FAIL: GraphLab [2*x+1] x tick labels stepped (1..12) — x-ticks=0
+FAIL: GraphLab [2*x+1] point dots present (5 circles.graph-selected) — found 0
+PASS: GraphLab [2*x+1] values table still renders 5 rows
+PASS: GraphLab preset button "sin(x)" is present
+PASS: GraphLab [sin(x)] renders an SVG in the diagram panel
+PASS: GraphLab [sin(x)] curve path has a non-empty numeric d (321 M/L segments)
+FAIL: GraphLab [sin(x)] axis lines present (.graph-axes line >= 2) — found 0
+FAIL: GraphLab [sin(x)] grid lines present (.graph-grid-lines line >= 4) — found 0
+FAIL: GraphLab [sin(x)] every SVG class has a rule in built CSS — used=[graph-axis, graph-label, graph-line, graph-svg] missing=[graph-axis, graph-label, graph-line, graph-svg]
+FAIL: GraphLab [sin(x)] y tick labels stepped (1..8) — y-ticks=0
+FAIL: GraphLab [sin(x)] x tick labels stepped (1..12) — x-ticks=0
+FAIL: GraphLab [sin(x)] point dots present (5 circles.graph-selected) — found 0
+PASS: GraphLab [sin(x)] values table still renders 5 rows
+
+GraphLab render: 11 passed, 18 failed.
+Failures:
+- GraphLab [x^2] axis lines present (.graph-axes line >= 2) — found 0
+- GraphLab [x^2] grid lines present (.graph-grid-lines line >= 4) — found 0
+- GraphLab [x^2] every SVG class has a rule in built CSS — used=[graph-axis, graph-label, graph-line, graph-svg] missing=[graph-axis, graph-label, graph-line, graph-svg]
+- GraphLab [x^2] y tick labels stepped (1..8) — y-ticks=0
+- GraphLab [x^2] x tick labels stepped (1..12) — x-ticks=0
+- GraphLab [x^2] point dots present (5 circles.graph-selected) — found 0
+- GraphLab [2*x+1] axis lines present (.graph-axes line >= 2) — found 0
+- GraphLab [2*x+1] grid lines present (.graph-grid-lines line >= 4) — found 0
+- GraphLab [2*x+1] every SVG class has a rule in built CSS — used=[graph-axis, graph-label, graph-line, graph-svg] missing=[graph-axis, graph-label, graph-line, graph-svg]
+- GraphLab [2*x+1] y tick labels stepped (1..8) — y-ticks=0
+- GraphLab [2*x+1] x tick labels stepped (1..12) — x-ticks=0
+- GraphLab [2*x+1] point dots present (5 circles.graph-selected) — found 0
+- GraphLab [sin(x)] axis lines present (.graph-axes line >= 2) — found 0
+- GraphLab [sin(x)] grid lines present (.graph-grid-lines line >= 4) — found 0
+- GraphLab [sin(x)] every SVG class has a rule in built CSS — used=[graph-axis, graph-label, graph-line, graph-svg] missing=[graph-axis, graph-label, graph-line, graph-svg]
+- GraphLab [sin(x)] y tick labels stepped (1..8) — y-ticks=0
+- GraphLab [sin(x)] x tick labels stepped (1..12) — x-ticks=0
+- GraphLab [sin(x)] point dots present (5 circles.graph-selected) — found 0

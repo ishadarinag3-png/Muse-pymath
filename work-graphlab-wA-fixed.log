@@ -1,0 +1,39 @@
+Building /home/hatch/workspace/goals/pymath-academy-clean-source-rebuild/files/pymath-source with PYMATH_BASE=/ ...
+Build OK.
+Built CSS: MonacoEditor-CVIr70ey.css, WorkedSteps-DuyGZDWk.css, index-BDXvuXof.css (235901 chars)
+(node:21077) ExperimentalWarning: VM Modules is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+PASS: GraphLab [x^2] renders an SVG in the diagram panel
+PASS: GraphLab [x^2] curve path has a non-empty numeric d (247 M/L segments)
+PASS: GraphLab [x^2] axis lines present (.graph-axes line >= 2)
+PASS: GraphLab [x^2] grid lines present (.graph-grid-lines line >= 4)
+PASS: GraphLab [x^2] every SVG class has a rule in built CSS
+PASS: GraphLab [x^2] y tick labels stepped (1..8)
+PASS: GraphLab [x^2] x tick labels stepped (1..12)
+PASS: GraphLab [x^2] point dots present (5 circles.graph-selected)
+PASS: GraphLab [x^2] values table still renders 5 rows
+  stats [x^2]: pathSegments=247 axisLines=2 gridLines=87 yTicks=6 xTicks=10 dots=5 svgClasses=[axis-label, coordinate-graph, graph-axes, graph-function, graph-grid-lines, graph-selected]
+PASS: GraphLab preset button "2*x+1" is present
+PASS: GraphLab [2*x+1] renders an SVG in the diagram panel
+PASS: GraphLab [2*x+1] curve path has a non-empty numeric d (321 M/L segments)
+PASS: GraphLab [2*x+1] axis lines present (.graph-axes line >= 2)
+PASS: GraphLab [2*x+1] grid lines present (.graph-grid-lines line >= 4)
+PASS: GraphLab [2*x+1] every SVG class has a rule in built CSS
+PASS: GraphLab [2*x+1] y tick labels stepped (1..8)
+PASS: GraphLab [2*x+1] x tick labels stepped (1..12)
+PASS: GraphLab [2*x+1] point dots present (5 circles.graph-selected)
+PASS: GraphLab [2*x+1] values table still renders 5 rows
+  stats [2*x+1]: pathSegments=321 axisLines=2 gridLines=68 yTicks=4 xTicks=10 dots=5 svgClasses=[axis-label, coordinate-graph, graph-axes, graph-function, graph-grid-lines, graph-selected]
+PASS: GraphLab preset button "sin(x)" is present
+PASS: GraphLab [sin(x)] renders an SVG in the diagram panel
+PASS: GraphLab [sin(x)] curve path has a non-empty numeric d (321 M/L segments)
+PASS: GraphLab [sin(x)] axis lines present (.graph-axes line >= 2)
+PASS: GraphLab [sin(x)] grid lines present (.graph-grid-lines line >= 4)
+PASS: GraphLab [sin(x)] every SVG class has a rule in built CSS
+PASS: GraphLab [sin(x)] y tick labels stepped (1..8)
+PASS: GraphLab [sin(x)] x tick labels stepped (1..12)
+PASS: GraphLab [sin(x)] point dots present (5 circles.graph-selected)
+PASS: GraphLab [sin(x)] values table still renders 5 rows
+  stats [sin(x)]: pathSegments=321 axisLines=2 gridLines=22 yTicks=2 xTicks=10 dots=5 svgClasses=[axis-label, coordinate-graph, graph-axes, graph-function, graph-grid-lines, graph-selected]
+
+GraphLab render: 29 passed, 0 failed.

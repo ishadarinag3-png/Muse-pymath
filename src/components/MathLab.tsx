@@ -2468,6 +2468,14 @@ function GraphLab() {
       min = mid - 0.5;
       max = mid + 0.5;
     }
+    // Restored from the original v4 Graphing tool: 12% of the y-range
+    // as padding above and below, so the integer grid and tick labels
+    // do not collapse when min/max barely miss integers (sin(x) has
+    // min/max ≈ ±0.9999, which without padding gives only the y=0 line
+    // and zero y tick labels — proven by test-graphlab-render.mjs).
+    const pad = (max - min) * 0.12;
+    min = Math.max(-60, min - pad);
+    max = Math.min(60, max + pad);
     const innerWidth = GRAPH_WIDTH - GRAPH_MARGIN.left - GRAPH_MARGIN.right;
     const innerHeight = GRAPH_HEIGHT - GRAPH_MARGIN.top - GRAPH_MARGIN.bottom;
     const toX = (x: number) => GRAPH_MARGIN.left + ((x + xRange) / (2 * xRange)) * innerWidth;
@@ -2490,6 +2498,20 @@ function GraphLab() {
     if (!fn) return null;
     return [-2, -1, 0, 1, 2].map((x) => ({ x, y: fn(x) }));
   }, [fn]);
+  // Stepped tick labels, restored from the original v4 Graphing tool
+  // (~/workspace/your_files/pymath-v4/graphlab.js): the largest step
+  // that keeps the label count small (<= 8 y-labels, <= 12 x-labels).
+  const yStep = points
+    ? ([1, 2, 5, 10, 20, 25, 50, 100].find((s) => (points.max - points.min) / s <= 8) ?? 100)
+    : 100;
+  const xStep = [1, 2, 5, 10, 20].find((s) => (2 * xRange) / s <= 12) ?? 20;
+  const xIntegers = Array.from({ length: 2 * xRange + 1 }, (_, i) => i - xRange);
+  const yIntegers = points
+    ? Array.from(
+        { length: Math.floor(points.max) - Math.ceil(points.min) + 1 },
+        (_, i) => i + Math.ceil(points.min),
+      )
+    : [];
   return (
     <>
       <h2 className="lab-module-title">{label("Graph a function", "Function ਦਾ Graph ਬਣਾਓ")}</h2>
@@ -2540,42 +2562,42 @@ function GraphLab() {
           <figure className="diagram-panel">
             <svg
               viewBox={`0 0 ${GRAPH_WIDTH} ${GRAPH_HEIGHT}`}
-              className="graph-svg"
+              className="coordinate-graph"
               role="img"
               aria-label={label("Graph of the entered function", "ਲਿਖੇ Function ਦਾ Graph")}
             >
-              <line
-                x1={points.toX(0)}
-                y1={GRAPH_MARGIN.top}
-                x2={points.toX(0)}
-                y2={GRAPH_HEIGHT - GRAPH_MARGIN.bottom}
-                className="graph-axis"
-              />
-              <line
-                x1={GRAPH_MARGIN.left}
-                y1={points.toY(0)}
-                x2={GRAPH_WIDTH - GRAPH_MARGIN.right}
-                y2={points.toY(0)}
-                className="graph-axis"
-              />
-              <path d={points.path} className="graph-line" fill="none" />
-              <text x={GRAPH_WIDTH - GRAPH_MARGIN.right} y={points.toY(0) - 6} className="graph-label">
+              {xIntegers.map((x) => (
+                <g key={x} className={x === 0 ? "graph-axes" : "graph-grid-lines"}>
+                  <line x1={points.toX(x)} x2={points.toX(x)} y1={GRAPH_MARGIN.top} y2={GRAPH_HEIGHT - GRAPH_MARGIN.bottom} />
+                  {x !== 0 && x % xStep === 0 && (
+                    <text x={points.toX(x)} y={GRAPH_HEIGHT - GRAPH_MARGIN.bottom + 16} textAnchor="middle">
+                      {x}
+                    </text>
+                  )}
+                </g>
+              ))}
+              {yIntegers.map((y) => (
+                <g key={y} className={y === 0 ? "graph-axes" : "graph-grid-lines"}>
+                  <line x1={GRAPH_MARGIN.left} x2={GRAPH_WIDTH - GRAPH_MARGIN.right} y1={points.toY(y)} y2={points.toY(y)} />
+                  {y !== 0 && y % yStep === 0 && (
+                    <text x={GRAPH_MARGIN.left - 6} y={points.toY(y) + 4} textAnchor="end">
+                      {y}
+                    </text>
+                  )}
+                </g>
+              ))}
+              <path d={points.path} className="graph-function" fill="none" />
+              {tableValues &&
+                tableValues
+                  .filter(({ y }) => Number.isFinite(y) && y >= points.min && y <= points.max)
+                  .map(({ x, y }) => (
+                    <circle key={x} className="graph-selected" cx={points.toX(x)} cy={points.toY(y)} r={5} />
+                  ))}
+              <text className="axis-label" x={GRAPH_WIDTH - GRAPH_MARGIN.right + 8} y={points.toY(0) + 3}>
                 x
               </text>
-              <text x={points.toX(0) + 6} y={GRAPH_MARGIN.top + 12} className="graph-label">
+              <text className="axis-label" x={points.toX(0)} y={GRAPH_MARGIN.top - 10} textAnchor="middle">
                 y
-              </text>
-              <text x={GRAPH_MARGIN.left} y={GRAPH_HEIGHT - 8} className="graph-label">
-                −{xRange}
-              </text>
-              <text x={GRAPH_WIDTH - GRAPH_MARGIN.right - 12} y={GRAPH_HEIGHT - 8} className="graph-label">
-                {xRange}
-              </text>
-              <text x={8} y={points.toY(points.max) + 4} className="graph-label">
-                {points.max}
-              </text>
-              <text x={8} y={points.toY(points.min) + 4} className="graph-label">
-                {points.min}
               </text>
             </svg>
             <figcaption>
