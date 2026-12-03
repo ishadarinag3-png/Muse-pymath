@@ -1,0 +1,1 @@
+import{a as i,j as a}from"./index-BOEZQ0Dz.js";function t({text:n,className:e=""}){const{state:s}=i();return a.jsxs("div",{className:e+" reading",children:[s.reading==="both"&&a.jsx("p",{lang:"pa",children:n.pa}),a.jsx("p",{lang:"en",children:n.en})]})}export{t as B};
