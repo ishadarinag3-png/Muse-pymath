@@ -22,6 +22,15 @@
  * - completed (Phase A): filtered to known lesson ids; absent or
  *   non-array -> [] (lossless migration — existing v1 states have no
  *   such field and load with completed: [] and all old fields intact)
+ * - positions (Phase B): kept only for known lesson ids and only when
+ *   `section` is a non-empty string; `y` must be a finite number >= 0
+ *   (else 0), `at` a finite number (else 0); absent or non-object -> {}
+ *   (lossless migration — existing v1 states have no such field and load
+ *   with positions: {} and all old fields intact). The explicit
+ *   `positions:` entry in sanitizeState below is what makes this work:
+ *   adding `positions: {}` to DEFAULT_STATE alone would NOT be enough,
+ *   because sanitizeState builds its returned object field by field
+ *   (the Phase A D-A1 lesson).
  * A parse failure (or a non-object payload) yields the defaults.
  * A storage read/write failure marks storage unavailable; the app shows
  * the banner "Browser storage is unavailable. Changes may be lost when
@@ -41,7 +50,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import type { AcademyState, StoredAnswer } from "../data/types";
+import type { AcademyState, LessonPosition, StoredAnswer } from "../data/types";
 import { LESSON_MAP, PROJECTS, lessonsByModule } from "./catalog";
 
 export const STORAGE_KEY = "py-math-academy.v1";
@@ -60,6 +69,7 @@ export const DEFAULT_STATE: AcademyState = {
   coding: [],
   projects: [],
   completed: [],
+  positions: {},
 };
 
 /**
@@ -145,6 +155,33 @@ function sanitizeDrafts(value: unknown): Record<string, string> {
   return drafts;
 }
 
+/**
+ * Phase B position sanitizer (plan §2.3): an entry is KEPT only when its
+ * lesson id is known and `section` is a non-empty string. `y` is kept
+ * only when it is a finite number >= 0 (else 0); `at` only when it is a
+ * finite number (else 0). Anything else is DROPPED, never coerced into a
+ * different shape, and extra fields on an entry are stripped. Absent or
+ * non-object `positions` yields {}.
+ */
+function sanitizePositions(value: unknown): AcademyState["positions"] {
+  const positions: AcademyState["positions"] = {};
+  if (!isPlainObject(value)) return positions;
+  for (const [lessonId, raw] of Object.entries(value)) {
+    if (!LESSON_MAP.has(lessonId) || !isPlainObject(raw)) continue;
+    const section = raw.section;
+    if (typeof section !== "string" || section === "") continue;
+    const y = raw.y;
+    const at = raw.at;
+    const entry: LessonPosition = {
+      section,
+      y: typeof y === "number" && Number.isFinite(y) && y >= 0 ? y : 0,
+      at: typeof at === "number" && Number.isFinite(at) ? at : 0,
+    };
+    positions[lessonId] = entry;
+  }
+  return positions;
+}
+
 /** Parse + sanitize a raw stored payload. Exported for testing. */
 export function sanitizeState(raw: unknown): AcademyState {
   if (!isPlainObject(raw)) return { ...DEFAULT_STATE };
@@ -162,6 +199,7 @@ export function sanitizeState(raw: unknown): AcademyState {
     coding: asStringArray(raw.coding).filter((id) => LESSON_MAP.has(id)),
     projects: asStringArray(raw.projects).filter((id) => knownProjectIds.has(id)),
     completed: asStringArray(raw.completed).filter((id) => LESSON_MAP.has(id)),
+    positions: sanitizePositions(raw.positions),
   };
 }
 
@@ -189,6 +227,7 @@ export const PROGRESS_KEYS = [
   "answers",
   "drafts",
   "completed",
+  "positions",
 ] as const;
 
 export function looksLikeProgressData(value: unknown): boolean {
@@ -335,20 +374,63 @@ export function toggleCompleted(
 }
 
 /**
+ * Phase B: record the learner's reading position for a lesson. Returns a
+ * partial patch ({ positions: {...} }) for the provider's update(); the
+ * state itself is not mutated. The caller supplies the values (section
+ * id, scrollY, Date.now()); this helper does not read the DOM, so it
+ * stays pure and testable in Node.
+ */
+export function recordPosition(
+  state: AcademyState,
+  lessonId: string,
+  section: string,
+  y: number,
+  at: number,
+): Partial<AcademyState> {
+  return {
+    positions: {
+      ...state.positions,
+      [lessonId]: { section, y, at },
+    },
+  };
+}
+
+/** Phase B: the saved reading position for a lesson, or undefined. */
+export function positionFor(
+  state: AcademyState,
+  lessonId: string,
+): LessonPosition | undefined {
+  return state.positions[lessonId];
+}
+
+/**
  * Per-lesson reset (plan §3/§5): clears the manual completed mark, the
  * lesson's stored answers and its `started` entry, and clears `last`
  * when it points at this lesson — so the lesson returns to Not started.
- * Drafts are LEFT ALONE.
+ * Drafts are LEFT ALONE. Phase B: also deletes the lesson's saved
+ * reading position (`positions[lessonId]`); other lessons' positions
+ * are untouched. Un-marking "Completed" does NOT clear the position —
+ * only reset does.
  */
 export function resetLesson(state: AcademyState, lessonId: string): Partial<AcademyState> {
   const answers = { ...state.answers };
   delete answers[lessonId];
-  return {
+  const patch: Partial<AcademyState> = {
     completed: state.completed.filter((id) => id !== lessonId),
     answers,
     started: state.started.filter((id) => id !== lessonId),
     last: state.last === lessonId ? "" : state.last,
   };
+  // Only include `positions` when this lesson actually has a saved
+  // position to delete: the patch is a minimal diff, and a lesson with
+  // no position needs no positions change (this also keeps the Phase A
+  // resetLesson patch shape unchanged for lessons without a position).
+  if (lessonId in state.positions) {
+    const positions = { ...state.positions };
+    delete positions[lessonId];
+    patch.positions = positions;
+  }
+  return patch;
 }
 
 export interface AcademyContextValue {

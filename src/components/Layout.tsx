@@ -32,7 +32,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
-import { useAcademy } from "../lib/progress";
+import { positionFor, useAcademy } from "../lib/progress";
 import { LESSONS, lessonUrl } from "../lib/catalog";
 
 interface NavEntry {
@@ -174,13 +174,31 @@ export function Layout() {
   // link points at, not a second focus mechanism. The effect also runs
   // on the first load, where focusing the main content is the same
   // starting point a keyboard user gets from the skip link.
+  // Phase B: the scroll-to-top is SKIPPED when the route is a lesson
+  // with a saved position — the LessonPage restore effect scrolls to
+  // that position instead, and scrolling to top first would fight it.
+  // Focus still moves to #main-content (with preventScroll: true, so
+  // the focus move itself never moves the scroll position). All other
+  // routes, and lessons with no saved position, scroll to top exactly
+  // as before. The prevRoute guard keeps state-only re-renders (the
+  // effect also depends on state, so it sees the saved position) from
+  // re-running the scroll/focus logic.
+  const prevRouteRef = useRef("");
   useEffect(() => {
+    const routeKey = location.pathname + location.hash;
+    if (prevRouteRef.current === routeKey) return;
+    prevRouteRef.current = routeKey;
     setNavOpen(false);
     if (!location.hash) {
-      window.scrollTo(0, 0);
+      const lessonId = location.pathname.startsWith("/lessons/")
+        ? location.pathname.slice("/lessons/".length).split("/")[0]
+        : "";
+      const hasSavedPosition =
+        lessonId !== "" && positionFor(state, lessonId) !== undefined;
+      if (!hasSavedPosition) window.scrollTo(0, 0);
       document.getElementById("main-content")?.focus({ preventScroll: true });
     }
-  }, [location.pathname, location.hash]);
+  }, [location.pathname, location.hash, state]);
 
   // While the drawer is open: focus the first nav link, and auto-close
   // when the viewport widens to >=831px.

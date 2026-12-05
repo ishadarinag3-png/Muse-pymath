@@ -239,6 +239,17 @@ export interface StoredAnswer {
 }
 
 /**
+ * Saved reading position for one lesson (Phase B): the stable section id
+ * where the learner stopped, the absolute scroll offset (`window.scrollY`)
+ * at save time, and the last-activity timestamp (`Date.now()`).
+ */
+export interface LessonPosition {
+  section: string;
+  y: number;
+  at: number;
+}
+
+/**
  * Whole learner state, persisted as one JSON object under
  * STORAGE_KEY in localStorage (see src/lib/progress.ts).
  */
@@ -259,4 +270,10 @@ export interface AcademyState {
   projects: string[];
   /** Lesson ids the learner manually marked as completed (Phase A). */
   completed: string[];
+  /**
+   * Saved reading position per lesson id (Phase B): { section, y, at }.
+   * Absent in pre-Phase-B stored states — sanitizeState migrates those
+   * to {} (lossless migration, same as Phase A's `completed`).
+   */
+  positions: Record<string, LessonPosition>;
 }

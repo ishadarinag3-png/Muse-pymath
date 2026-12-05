@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import type { CourseId } from "../data/types";
-import { chapterStatus, isLessonCompleted, masteryCount, useAcademy } from "../lib/progress";
+import { chapterStatus, isLessonCompleted, masteryCount, positionFor, useAcademy } from "../lib/progress";
 import { LESSONS, MODULES, courseMeta, lessonUrl, lessonsByCourse } from "../lib/catalog";
 import { HeroDiagram } from "./HeroDiagram";
 
@@ -63,6 +63,26 @@ function CourseCard({ course }: { course: CourseId }) {
   );
 }
 
+/**
+ * Phase B: bilingual names for the saved section ids (same strings as
+ * the lesson-page headings). A stored section id with no entry here
+ * (e.g. from an older build) shows no stopped line rather than a raw id.
+ * Punjabi strings are drafts for owner confirmation.
+ */
+const SECTION_LABELS: Record<string, [string, string]> = {
+  // DRAFT Punjabi — owner to confirm
+  top: ["Top of the lesson", "ਪਾਠ ਦੀ ਸ਼ੁਰੂਆਤ"],
+  simple: ["In simple words", "ਸਰਲ ਸ਼ਬਦਾਂ ਵਿੱਚ"],
+  learn: ["What you’ll learn", "ਤੁਸੀਂ ਕੀ ਸਿੱਖੋਗੇ"],
+  understand: ["Understand the idea", "ਵਿਚਾਰ ਸਮਝੋ"],
+  worked: ["Worked example", "ਕਦਮਾਂ ਵਾਲੀ ਉਦਾਹਰਨ"],
+  "try-python": ["Try the idea in Python", "ਵਿਚਾਰ ਨੂੰ Python ਵਿੱਚ ਅਜ਼ਮਾਓ"],
+  practice: ["Practice", "ਅਭਿਆਸ"],
+  assessment: ["Assessment", "ਮੁਲਾਂਕਣ"],
+  "connection-ai": ["Connection to AI", "AI ਨਾਲ ਸੰਬੰਧ"],
+  revision: ["Revision summary", "ਦੁਹਰਾਈ ਦਾ ਸਾਰ"],
+};
+
 /** `yx` — the dashboard: hero, 6 metrics, course cards, 6 lab links. */
 export function Dashboard() {
   const { label, state } = useAcademy();
@@ -87,6 +107,19 @@ export function Dashboard() {
       : state.last
         ? label("Continue learning", "ਸਿੱਖਣਾ ਜਾਰੀ ਰੱਖੋ")
         : label("Start learning", "ਸਿੱਖਣਾ ਸ਼ੁਰੂ ਕਰੋ");
+  // Phase B: where the learner stopped in the last lesson — the saved
+  // section name plus the last-activity date. Shown only in the Continue
+  // hero, only when a position is actually saved for state.last. The
+  // date is a short UTC date so it renders the same in every timezone.
+  const stopped = state.last ? positionFor(state, state.last) : undefined;
+  const stoppedSection = stopped ? SECTION_LABELS[stopped.section] : undefined;
+  const stoppedDate = stopped
+    ? new Date(stopped.at).toLocaleDateString("en-GB", {
+        day: "numeric",
+        month: "short",
+        timeZone: "UTC",
+      })
+    : undefined;
 
   const labLinks = [
     {
@@ -175,6 +208,15 @@ export function Dashboard() {
           <Link className="button primary" to={lessonUrl(nextLesson.id)}>
             {cta} <ArrowRight size={17} />
           </Link>
+          {stopped && stoppedSection && stoppedDate && (
+            <p className="muted">
+              {/* DRAFT Punjabi — owner to confirm */}
+              {label("Stopped in", "ਰੁਕੇ ਹੋਏ")}{" "}
+              {label(stoppedSection[0], stoppedSection[1])}
+              {" · "}
+              {stoppedDate}
+            </p>
+          )}
         </div>
         <HeroDiagram />
       </section>

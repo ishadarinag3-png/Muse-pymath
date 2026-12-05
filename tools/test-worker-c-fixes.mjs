@@ -149,6 +149,7 @@ check(
     coding: [LESSON],
     projects: ["quiz-oop-project"],
     completed: [LESSON],
+    positions: {},
   },
 );
 

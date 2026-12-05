@@ -35,7 +35,7 @@ import {
 } from "lucide-react";
 import { Link, useLocation, useParams } from "react-router-dom";
 import type { Diagram as DiagramData, Lesson, Question } from "../data/types";
-import { useAcademy, chapterCounts, masteryCount, resetLesson, toggleCompleted } from "../lib/progress";
+import { useAcademy, chapterCounts, masteryCount, positionFor, recordPosition, resetLesson, toggleCompleted } from "../lib/progress";
 import { LESSONS, LESSON_MAP, PROJECTS_PATH, QUIZ_LAB_URL, lessonUrl, lessonsByModule, moduleTitle } from "../lib/catalog";
 import { checkAnswer } from "../lib/math";
 import { BilingualText } from "./BilingualText";
@@ -75,6 +75,39 @@ const GRAPHING_LESSONS = new Set([
   "quadratic-formula-discriminant",
   "polynomial-basics",
 ]);
+
+/**
+ * Phase B: stable section ids, in RENDER order (the file's definition
+ * order is not the render order — "In simple words" renders before
+ * "What you'll learn" when present). The saved `section` is the id of
+ * the section whose top is nearest above the viewport midpoint at save
+ * time; "top" (lesson header, before the first section) when nothing
+ * is above the midpoint. `revision` is the "Revision summary" heading
+ * inside the Connection to AI section, which has no section of its own.
+ */
+const SECTION_IDS = [
+  "simple",
+  "learn",
+  "understand",
+  "worked",
+  "try-python",
+  "practice",
+  "assessment",
+  "connection-ai",
+  "revision",
+];
+
+/** Phase B: nearest section above the viewport midpoint, else "top". */
+function nearestSectionId(): string {
+  const midpoint = window.innerHeight / 2;
+  let section = "top";
+  for (const id of SECTION_IDS) {
+    const el = document.getElementById(id);
+    if (!el) continue;
+    if (el.getBoundingClientRect().top <= midpoint) section = id;
+  }
+  return section;
+}
 
 /** `K` — diagram kind to MathLab `?operation=` value ("" = no lab link). */
 function mathLabOperation(diagram: DiagramData, lessonId?: string): string {
@@ -243,7 +276,7 @@ function PracticeAssessment({ lesson }: { lesson: Lesson }) {
           </div>
         ))}
       </section>
-      <section className="panel lesson-section" aria-labelledby={headingId}>
+      <section className="panel lesson-section" id="assessment" aria-labelledby={headingId}>
         <div className="split wrap">
           <h2 id={headingId}>{label("Assessment", "ਮੁਲਾਂਕਣ")}</h2>
           <span className={"pill " + (score === 2 ? "green" : "purple")} aria-live="polite">
@@ -303,6 +336,15 @@ function LessonReader({ lesson }: { lesson: Lesson }) {
   // return to Not started while still on the page). Consumed once, by
   // the effect run the reset itself triggers.
   const skipNextRecordStarted = useRef(false);
+  // Phase B: the scroll saver reads state through this ref so the
+  // listener (attached once per lesson) never goes stale, and the
+  // restore effect runs once per lesson mount.
+  const stateRef = useRef(state);
+  const restoredRef = useRef<string | null>(null);
+  const lastWriteRef = useRef(0);
+  const lastSavedRef = useRef<{ section: string; y: number } | null>(null);
+  const latestRef = useRef<{ section: string; y: number } | null>(null);
+  const trailingRef = useRef<number | null>(null);
   // Per-lesson reset two-step confirm (replaces native window.confirm,
   // which never surfaces in the cloud test browser, so the reset could
   // never run): first click arms, second click performs the reset.
@@ -330,6 +372,10 @@ function LessonReader({ lesson }: { lesson: Lesson }) {
   }, [lesson.id, state.last, state.started, update]);
 
   useEffect(() => {
+    stateRef.current = state;
+  });
+
+  useEffect(() => {
     if (hash !== "#practice") return;
     const frame = requestAnimationFrame(() => {
       const el = document.getElementById("practice");
@@ -338,6 +384,102 @@ function LessonReader({ lesson }: { lesson: Lesson }) {
     });
     return () => cancelAnimationFrame(frame);
   }, [hash]);
+
+  // Phase B: restore-on-mount. A URL hash wins (the effect above owns
+  // it); otherwise, when a saved position exists for this lesson, scroll
+  // to it once, instantly (behavior "auto" — never smooth, so reduced
+  // motion is respected by not animating). No saved position -> top,
+  // exactly as before. The Layout route-change effect skips its own
+  // scrollTo(0, 0) for this case, so nothing fights the restore.
+  useEffect(() => {
+    if (hash) return;
+    if (restoredRef.current === lesson.id) return;
+    restoredRef.current = lesson.id;
+    const saved = positionFor(state, lesson.id);
+    if (!saved) return;
+    const frame = requestAnimationFrame(() => {
+      const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+      const y = Math.min(Math.max(saved.y, 0), maxScroll);
+      window.scrollTo({ top: y, left: 0, behavior: "auto" });
+    });
+    return () => cancelAnimationFrame(frame);
+    // Runs once per lesson mount; `state` here is the provider state
+    // loaded from storage before the first render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lesson.id, hash]);
+
+  // Phase B: auto-save of the reading position. Scroll saves at most
+  // once per 1000 ms while scrolling, plus a trailing save when
+  // scrolling stops; leaving (unmount / route change / pagehide /
+  // visibilitychange to hidden) flushes the latest position immediately.
+  // Every save goes through the provider update() with Worker A's
+  // recordPosition() patch. A position identical to the last saved one
+  // is never written again.
+  useEffect(() => {
+    const lessonId = lesson.id;
+    lastWriteRef.current = 0;
+    lastSavedRef.current = null;
+    latestRef.current = null;
+    if (trailingRef.current !== null) {
+      window.clearTimeout(trailingRef.current);
+      trailingRef.current = null;
+    }
+    const saveNow = (pos: { section: string; y: number }) => {
+      update(recordPosition(stateRef.current, lessonId, pos.section, pos.y, Date.now()));
+      lastWriteRef.current = Date.now();
+      lastSavedRef.current = pos;
+      latestRef.current = pos;
+    };
+    const saveThrottled = (pos: { section: string; y: number }) => {
+      const last = lastSavedRef.current;
+      latestRef.current = pos;
+      if (last && last.section === pos.section && last.y === pos.y) return;
+      const elapsed = Date.now() - lastWriteRef.current;
+      if (elapsed >= 1000) {
+        if (trailingRef.current !== null) {
+          window.clearTimeout(trailingRef.current);
+          trailingRef.current = null;
+        }
+        saveNow(pos);
+        return;
+      }
+      if (trailingRef.current === null) {
+        trailingRef.current = window.setTimeout(() => {
+          trailingRef.current = null;
+          const pending = latestRef.current;
+          if (pending) saveNow(pending);
+        }, 1000 - elapsed);
+      }
+    };
+    const flush = () => {
+      const latest = latestRef.current;
+      if (!latest) return;
+      const last = lastSavedRef.current;
+      if (last && last.section === latest.section && last.y === latest.y) return;
+      if (trailingRef.current !== null) {
+        window.clearTimeout(trailingRef.current);
+        trailingRef.current = null;
+      }
+      saveNow(latest);
+    };
+    const onScroll = () => saveThrottled({ section: nearestSectionId(), y: window.scrollY });
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") flush();
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("pagehide", flush);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("pagehide", flush);
+      document.removeEventListener("visibilitychange", onVisibility);
+      if (trailingRef.current !== null) {
+        window.clearTimeout(trailingRef.current);
+        trailingRef.current = null;
+      }
+      flush();
+    };
+  }, [lesson.id, update]);
 
   return (
     <article className="reader">
@@ -457,12 +599,12 @@ function LessonReader({ lesson }: { lesson: Lesson }) {
         Punjabi heading is a draft for owner confirmation.
       */}
       {lesson.simpleExplanation && (
-        <section className="panel lesson-section">
+        <section className="panel lesson-section" id="simple">
           <h2>{label("In simple words", "ਸਰਲ ਸ਼ਬਦਾਂ ਵਿੱਚ")}</h2>
           <BilingualText text={lesson.simpleExplanation} />
         </section>
       )}
-      <section className="panel lesson-section">
+      <section className="panel lesson-section" id="learn">
         <h2>{label("What you’ll learn", "ਤੁਸੀਂ ਕੀ ਸਿੱਖੋਗੇ")}</h2>
         <ul className="objectives">
           {lesson.objectives.map((objective) => (
@@ -491,7 +633,7 @@ function LessonReader({ lesson }: { lesson: Lesson }) {
           </p>
         )}
       </section>
-      <section className="panel lesson-section">
+      <section className="panel lesson-section" id="understand">
         <h2>{label("Understand the idea", "ਵਿਚਾਰ ਸਮਝੋ")}</h2>
         <BilingualText text={lesson.intro} />
         <h3>{label("In everyday life", "ਰੋਜ਼ਾਨਾ ਜ਼ਿੰਦਗੀ ਵਿੱਚ")}</h3>
@@ -529,11 +671,11 @@ function LessonReader({ lesson }: { lesson: Lesson }) {
           ))}
         </dl>
       </section>
-      <section className="panel lesson-section">
+      <section className="panel lesson-section" id="worked">
         <h2>{label("Worked example", "ਕਦਮਾਂ ਵਾਲੀ ਉਦਾਹਰਨ")}</h2>
         <WorkedSteps steps={lesson.steps} />
       </section>
-      <section className="panel lesson-section">
+      <section className="panel lesson-section" id="try-python">
         <div className="split wrap">
           <h2>{label("Try the idea in Python", "ਵਿਚਾਰ ਨੂੰ Python ਵਿੱਚ ਅਜ਼ਮਾਓ")}</h2>
           <Link className="button primary" to={"/python-lab?lesson=" + lesson.id}>
@@ -559,10 +701,10 @@ function LessonReader({ lesson }: { lesson: Lesson }) {
         <BilingualText text={lesson.mistake} />
       </section>
       <PracticeAssessment lesson={lesson} />
-      <section className="panel lesson-section">
+      <section className="panel lesson-section" id="connection-ai">
         <h2>{label("Connection to AI", "AI ਨਾਲ ਸੰਬੰਧ")}</h2>
         <BilingualText text={lesson.connection} />
-        <h3>{label("Revision summary", "ਦੁਹਰਾਈ ਦਾ ਸਾਰ")}</h3>
+        <h3 id="revision">{label("Revision summary", "ਦੁਹਰਾਈ ਦਾ ਸਾਰ")}</h3>
         <BilingualText text={lesson.summary} />
         <h3>{label("References", "ਹਵਾਲੇ")}</h3>
         <ul className="lesson-references">
