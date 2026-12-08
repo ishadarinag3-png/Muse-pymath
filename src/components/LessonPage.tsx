@@ -341,6 +341,11 @@ function LessonReader({ lesson }: { lesson: Lesson }) {
   // restore effect runs once per lesson mount.
   const stateRef = useRef(state);
   const restoredRef = useRef<string | null>(null);
+  // Phase B fix: true while a scroll was caused by the restore itself,
+  // not by the learner; the auto-save handler consumes it and skips
+  // that scroll event, so a restore that lands on a still-clamped y
+  // can never be auto-saved over the good saved position.
+  const restoringRef = useRef(false);
   const lastWriteRef = useRef(0);
   const lastSavedRef = useRef<{ section: string; y: number } | null>(null);
   const latestRef = useRef<{ section: string; y: number } | null>(null);
@@ -391,18 +396,69 @@ function LessonReader({ lesson }: { lesson: Lesson }) {
   // motion is respected by not animating). No saved position -> top,
   // exactly as before. The Layout route-change effect skips its own
   // scrollTo(0, 0) for this case, so nothing fights the restore.
+  // Fix (live defect 2026-12-05, Worker 1 root cause): the restore used
+  // to run exactly once, in one requestAnimationFrame, clamping the
+  // saved y against whatever scrollHeight was at that first frame — and
+  // the clamped scroll then fired a scroll event that the auto-save
+  // treated as a user scroll, persisting the clamped value over the good
+  // saved position. The restore now retries every ~100 ms for up to
+  // ~2 s until layout has settled (maxScroll grown enough to reach the
+  // saved y), and every restore-caused scroll is flagged via
+  // restoringRef so the auto-save handler skips it. Retrying stops as
+  // soon as the learner scrolls themselves — the restore never fights
+  // the user — and the flag is cleared on every exit path (converged,
+  // budget spent, user took over, unmount), so a later user scroll is
+  // never mistaken for a restore scroll.
   useEffect(() => {
     if (hash) return;
     if (restoredRef.current === lesson.id) return;
     restoredRef.current = lesson.id;
     const saved = positionFor(state, lesson.id);
     if (!saved) return;
-    const frame = requestAnimationFrame(() => {
+    const target = Math.max(saved.y, 0);
+    const startedAt = Date.now();
+    let stopped = false;
+    let finished = false;
+    let timer: number | null = null;
+    let frame = 0;
+    let lastRestoreY: number | null = null;
+    // One restore attempt. Returns true when the saved target is
+    // reached (or the learner has taken over the scroll, or the effect
+    // was cleaned up) — i.e. when no further attempt is needed.
+    const doRestore = (): boolean => {
+      if (stopped) return true;
+      // The learner has moved the scroll themselves: stop, never fight them.
+      if (lastRestoreY !== null && window.scrollY !== lastRestoreY) return true;
       const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
-      const y = Math.min(Math.max(saved.y, 0), maxScroll);
-      window.scrollTo({ top: y, left: 0, behavior: "auto" });
-    });
-    return () => cancelAnimationFrame(frame);
+      const y = Math.min(target, maxScroll);
+      if (window.scrollY !== y) {
+        restoringRef.current = true;
+        window.scrollTo({ top: y, left: 0, behavior: "auto" });
+        lastRestoreY = y;
+      }
+      return window.scrollY >= target;
+    };
+    const schedule = () => {
+      if (stopped || finished) return;
+      if (doRestore()) {
+        finished = true;
+        restoringRef.current = false;
+        return;
+      }
+      if (Date.now() - startedAt >= 2000) {
+        finished = true;
+        restoringRef.current = false;
+        return;
+      }
+      timer = window.setTimeout(schedule, 100);
+    };
+    frame = requestAnimationFrame(schedule);
+    return () => {
+      stopped = true;
+      if (timer !== null) window.clearTimeout(timer);
+      cancelAnimationFrame(frame);
+      restoringRef.current = false;
+    };
     // Runs once per lesson mount; `state` here is the provider state
     // loaded from storage before the first render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -462,7 +518,18 @@ function LessonReader({ lesson }: { lesson: Lesson }) {
       }
       saveNow(latest);
     };
-    const onScroll = () => saveThrottled({ section: nearestSectionId(), y: window.scrollY });
+    const onScroll = () => {
+      // A scroll the restore itself caused is not a user scroll: skip
+      // it, so a restore that lands on a still-clamped y while layout
+      // settles can never be auto-saved over the good saved position.
+      // The flag is set just before each restore scrollTo and consumed
+      // by the first scroll event after it.
+      if (restoringRef.current) {
+        restoringRef.current = false;
+        return;
+      }
+      saveThrottled({ section: nearestSectionId(), y: window.scrollY });
+    };
     const onVisibility = () => {
       if (document.visibilityState === "hidden") flush();
     };
