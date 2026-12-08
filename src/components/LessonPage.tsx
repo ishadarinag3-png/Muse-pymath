@@ -80,9 +80,10 @@ const GRAPHING_LESSONS = new Set([
  * Phase B: stable section ids, in RENDER order (the file's definition
  * order is not the render order — "In simple words" renders before
  * "What you'll learn" when present). The saved `section` is the id of
- * the section whose top is nearest above the viewport midpoint at save
- * time; "top" (lesson header, before the first section) when nothing
- * is above the midpoint. `revision` is the "Revision summary" heading
+ * the section at the top of the viewport at save time — the section
+ * containing the saved scroll position, i.e. the section the restore
+ * lands on; "top" (lesson header, before the first section) when no
+ * section has started yet. `revision` is the "Revision summary" heading
  * inside the Connection to AI section, which has no section of its own.
  */
 const SECTION_IDS = [
@@ -97,14 +98,25 @@ const SECTION_IDS = [
   "revision",
 ];
 
-/** Phase B: nearest section above the viewport midpoint, else "top". */
+/**
+ * Defect 1 fix (live report (c), 2026-12-08): the section at the top of
+ * the viewport, else "top". The reference line is the viewport TOP, not
+ * the midpoint: the old midpoint line named the NEXT section whenever
+ * the section at the top was shorter than half the viewport (its top
+ * was above the midpoint and the next section's top was below it), so
+ * the Dashboard "Stopped in ..." line was one section ahead. The top
+ * line names the section containing the saved scroll position — the
+ * section the restore lands on. There is no sticky header overlaying
+ * the viewport top (the topbar is in-flow, and the CSS has no
+ * position:sticky), so the viewport top is the content top and no
+ * header offset is needed.
+ */
 function nearestSectionId(): string {
-  const midpoint = window.innerHeight / 2;
   let section = "top";
   for (const id of SECTION_IDS) {
     const el = document.getElementById(id);
     if (!el) continue;
-    if (el.getBoundingClientRect().top <= midpoint) section = id;
+    if (el.getBoundingClientRect().top <= 0) section = id;
   }
   return section;
 }
@@ -837,6 +849,35 @@ function LessonReader({ lesson }: { lesson: Lesson }) {
             }
             setResetArmed(false);
             skipNextRecordStarted.current = true;
+            // Defect 2 fix (live report (e), 2026-12-08): a confirmed
+            // reset must leave the lesson at the top with its saved
+            // position gone AND staying gone. resetLesson() deletes the
+            // position from state, but the auto-save effect's refs still
+            // held the pre-reset bottom position and a pending trailing
+            // save would re-write it, and any scroll event after the
+            // reset (e.g. the browser clamping scrollY when the cleared
+            // answers/mastery UI shrinks the page) re-saved the bottom
+            // position — which is why reset #1 cleared but reset #2
+            // (completed + mastered) did not. So: drop the stale refs,
+            // cancel any pending trailing save, and scroll to the top
+            // BEFORE the state update flushes (so a later layout shrink
+            // cannot clamp a bottom scroll position). The scroll the
+            // reset itself causes is flagged via restoringRef — the
+            // Phase B guard — so the auto-save handler skips it; the
+            // flag is only set when a scroll actually happens
+            // (scrollY !== 0), so a reset at the top cannot swallow the
+            // learner's next real scroll. The unmount/pagehide flush
+            // is a no-op once latestRef is null.
+            lastSavedRef.current = null;
+            latestRef.current = null;
+            if (trailingRef.current !== null) {
+              window.clearTimeout(trailingRef.current);
+              trailingRef.current = null;
+            }
+            if (window.scrollY !== 0) {
+              restoringRef.current = true;
+              window.scrollTo({ top: 0, left: 0, behavior: "auto" });
+            }
             update(resetLesson(state, lesson.id));
           }}
         >

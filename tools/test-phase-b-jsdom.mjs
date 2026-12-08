@@ -396,14 +396,19 @@ function installFakeLayout(window) {
   return present;
 }
 
-// The section the plan's rule predicts for a scroll offset under the
-// fake layout: the last section whose top is at or above the viewport
-// midpoint; "top" when none is.
+// The section the rule predicts for a scroll offset under the fake
+// layout: the last section whose top is at or above the viewport TOP;
+// "top" when none is. Defect 1 fix (live report (c), 2026-12-08): the
+// OLD rule used the viewport midpoint, which named the NEXT section
+// whenever the section at the top was shorter than half the viewport —
+// the saved section is now the section containing the saved scroll
+// position, i.e. the section the restore lands on. For the B2 lesson at
+// y=1200 the tops are learn=-1200, understand=-400, worked=+400, so the
+// new rule predicts "understand", not the old rule's "worked".
 function expectedSection(window, presentIds, y) {
-  const mid = window.innerHeight / 2;
   let section = "top";
   presentIds.forEach((id, i) => {
-    if (i * SECTION_HEIGHT - y <= mid) section = id;
+    if (i * SECTION_HEIGHT - y <= 0) section = id;
   });
   return section;
 }
@@ -493,7 +498,7 @@ try {
     if (saved) {
       check("B2 saved position y is the scrolled offset (1200)", saved.y === 1200, `y: ${saved.y}`);
       check(
-        "B2 saved section is the section above the viewport midpoint",
+        "B2 saved section is the section at the top of the viewport",
         saved.section === expectedSection(page.window, present, 1200),
         `section: ${saved.section}, expected: ${expectedSection(page.window, present, 1200)}`,
       );
@@ -504,7 +509,7 @@ try {
       );
     } else {
       check("B2 saved position y is the scrolled offset (1200)", false, "no position saved");
-      check("B2 saved section is the section above the viewport midpoint", false, "no position saved");
+      check("B2 saved section is the section at the top of the viewport", false, "no position saved");
       check("B2 saved position carries a recent timestamp", false, "no position saved");
     }
     const delta = page.setItemCount() - before;
