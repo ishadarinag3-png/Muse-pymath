@@ -99,26 +99,78 @@ const SECTION_IDS = [
 ];
 
 /**
- * Defect 1 fix (live report (c), 2026-12-08): the section at the top of
- * the viewport, else "top". The reference line is the viewport TOP, not
- * the midpoint: the old midpoint line named the NEXT section whenever
- * the section at the top was shorter than half the viewport (its top
- * was above the midpoint and the next section's top was below it), so
- * the Dashboard "Stopped in ..." line was one section ahead. The top
- * line names the section containing the saved scroll position — the
- * section the restore lands on. There is no sticky header overlaying
- * the viewport top (the topbar is in-flow, and the CSS has no
- * position:sticky), so the viewport top is the content top and no
- * header offset is needed.
+ * Defect 1 fix (live report (c), 2026-12-08; round-2 tolerance,
+ * 2026-12-09): the section at the top of the viewport, else "top".
+ * The reference line is the viewport TOP, not the midpoint: the old
+ * midpoint line named the NEXT section whenever the section at the top
+ * was shorter than half the viewport (its top was above the midpoint
+ * and the next section's top was below it), so the Dashboard
+ * "Stopped in ..." line was one section ahead. The top line names the
+ * section containing the saved scroll position — the section the
+ * restore lands on. There is no sticky header overlaying the viewport
+ * top (the topbar is in-flow, and the CSS has no position:sticky), so
+ * the viewport top is the content top and no header offset is needed.
+ *
+ * Round 2: the round-1 rule used a zero tolerance (`top <= 0`) on the
+ * <section> CONTAINER's top, but live scroll positions never land on
+ * the exact boundary — a heading that looks "at the top" sits a
+ * fraction of a px to ~one wheel notch below the edge, and the heading
+ * sits 23 px below its container top on desktop (1 px .panel border +
+ * 22 px .lesson-section padding-top) and 14 px below it on <=580 px
+ * screens (1 px border + 13 px padding-top in the
+ * @media(max-width:580px) rule), so the container top is still
+ * positive and the PREVIOUS section won (live 3/3). The tolerance
+ * below counts a section once its container top is within 86 px below
+ * the edge: 86 px = a heading up to ~100 px below the edge (one wheel
+ * notch, the coarsest live landing) minus the 14 px mobile
+ * container-to-heading offset — the smaller offset, so the bound
+ * covers a full wheel notch on mobile too. On desktop the same 86 px
+ * covers headings up to 109 px below the edge (86 + 23). The bound is
+ * deliberately below 100 px on the container top: a section whose
+ * container top is 100 px below the edge is not "at the top" and must
+ * still name the previous section (pinned by test R2f, which only pins
+ * the tolerance below 100 — the value itself is pinned by tests
+ * R2h–R2l). It also covers the +16 px landing of scrollIntoView() on
+ * a section (scroll-margin-top:16px).
  */
+/** Container-top tolerance for nearestSectionId() — see the comment above. */
+const SECTION_TOP_TOLERANCE_PX = 86;
+
 function nearestSectionId(): string {
   let section = "top";
   for (const id of SECTION_IDS) {
     const el = document.getElementById(id);
     if (!el) continue;
-    if (el.getBoundingClientRect().top <= 0) section = id;
+    if (el.getBoundingClientRect().top <= SECTION_TOP_TOLERANCE_PX) section = id;
   }
   return section;
+}
+
+/**
+ * Round-2 breadcrumb fix (live report (d), 2026-12-09): true while the
+ * browser is still on this lesson's page. React Router changes
+ * window.location.pathname synchronously when navigation starts, while
+ * the lesson component stays mounted for a short window afterwards
+ * (the navigation commits in a transition) — so a scroll event that
+ * lands in that window, e.g. from Layout's route-change
+ * window.scrollTo(0, 0) or from the document shrinking and the browser
+ * clamping scrollY as the lesson unmounts, can still reach the
+ * lesson's auto-save listener. Such a scroll is not reading: saving it
+ * would overwrite the genuine stopped position with {section: "top",
+ * y: 0}. The check reads window.location.pathname fresh at event time
+ * (the location the component rendered with lags behind during the
+ * transition) and is basename-agnostic — it only looks at the last two
+ * path segments, so it works under "/" and under "/Muse-pymath/".
+ * A genuine scroll while still on the lesson (pathname still this
+ * lesson's URL) is saved exactly as before.
+ */
+function isLessonPath(pathname: string, lessonId: string): boolean {
+  const parts = pathname.split("/").filter(Boolean);
+  return (
+    parts.length >= 2 &&
+    parts[parts.length - 2] === "lessons" &&
+    parts[parts.length - 1] === lessonId
+  );
 }
 
 /** `K` — diagram kind to MathLab `?operation=` value ("" = no lab link). */
@@ -540,6 +592,19 @@ function LessonReader({ lesson }: { lesson: Lesson }) {
         restoringRef.current = false;
         return;
       }
+      // Round-2 breadcrumb fix (live report (d), 2026-12-09): once
+      // navigation has started, stop recording scrolls. The scroll
+      // Layout's route-change scrollTo(0, 0) causes — and the scroll
+      // the browser fires when it clamps scrollY as the lesson DOM
+      // disappears — both arrive while this listener is still attached
+      // (the lesson stays mounted briefly after the click), and saving
+      // either would overwrite the learner's genuine stopped position
+      // with {section: "top", y: 0}. The unmount flush() below still
+      // saves the last genuine position from latestRef, so leaving
+      // keeps the position instead of destroying it. A genuine scroll
+      // while still on the lesson is unaffected: the pathname is still
+      // this lesson's URL then, so it is saved exactly as before.
+      if (!isLessonPath(window.location.pathname, lessonId)) return;
       saveThrottled({ section: nearestSectionId(), y: window.scrollY });
     };
     const onVisibility = () => {
